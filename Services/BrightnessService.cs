@@ -1,0 +1,267 @@
+using System.Collections;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Windows.Threading;
+
+namespace FreeIsland.Services;
+
+public sealed class BrightnessService : IDisposable
+{
+    private const uint MonitorDefaultToPrimary = 1;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(IntPtr hMonitor, out uint pdwNumberOfPhysicalMonitors);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetPhysicalMonitorsFromHMONITOR(IntPtr hMonitor, uint dwPhysicalMonitorArraySize, [Out] PhysicalMonitor[] pPhysicalMonitorArray);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyPhysicalMonitors(uint dwPhysicalMonitorArraySize, [In] PhysicalMonitor[] pPhysicalMonitorArray);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorBrightness(IntPtr hMonitor, out uint pdwMinimumBrightness, out uint pdwCurrentBrightness, out uint pdwMaximumBrightness);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetMonitorBrightness(IntPtr hMonitor, uint dwNewBrightness);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct PhysicalMonitor
+    {
+        public IntPtr hPhysicalMonitor;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string szPhysicalMonitorDescription;
+    }
+
+    private object? _wmiService;
+    private bool _useWmi;
+    private PhysicalMonitor[]? _dxvaMonitors;
+    private uint _dxvaMin;
+    private uint _dxvaMax = 100;
+    private DispatcherTimer? _pollTimer;
+    private int _lastBrightness = -1;
+    private DateTime _suppressPollUntil = DateTime.MinValue;
+
+    public bool IsSupported { get; private set; }
+    public event Action<int>? BrightnessChanged;
+
+    public void Initialize(IntPtr hwnd)
+    {
+        if (TryInitWmi())
+        {
+            _useWmi = true;
+            IsSupported = true;
+            _lastBrightness = GetBrightness();
+            _pollTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(450)
+            };
+            _pollTimer.Tick += (_, _) => PollWmiBrightness();
+            _pollTimer.Start();
+            return;
+        }
+
+        if (TryInitDxva(hwnd))
+        {
+            _useWmi = false;
+            IsSupported = true;
+            return;
+        }
+
+        IsSupported = false;
+    }
+
+    private bool TryInitWmi()
+    {
+        try
+        {
+            var locatorType = Type.GetTypeFromProgID("WbemScripting.SWbemLocator");
+            if (locatorType is null) return false;
+
+            object? locator = Activator.CreateInstance(locatorType);
+            if (locator is null) return false;
+
+            _wmiService = locatorType.InvokeMember(
+                "ConnectServer",
+                BindingFlags.InvokeMethod,
+                null,
+                locator,
+                [".", @"root\wmi"]);
+
+            if (_wmiService is null) return false;
+
+            object? items = _wmiService.GetType().InvokeMember(
+                "ExecQuery",
+                BindingFlags.InvokeMethod,
+                null,
+                _wmiService,
+                ["SELECT CurrentBrightness FROM WmiMonitorBrightness"]);
+
+            if (items is IEnumerable enumerable)
+            {
+                foreach (object _ in enumerable)
+                {
+                    return true;
+                }
+            }
+        }
+        catch
+        {
+            _wmiService = null;
+        }
+        return false;
+    }
+
+    private bool TryInitDxva(IntPtr hwnd)
+    {
+        try
+        {
+            IntPtr hMonitor = MonitorFromWindow(hwnd, MonitorDefaultToPrimary);
+            if (hMonitor == IntPtr.Zero) return false;
+            if (!GetNumberOfPhysicalMonitorsFromHMONITOR(hMonitor, out uint count) || count == 0) return false;
+
+            var monitors = new PhysicalMonitor[count];
+            if (!GetPhysicalMonitorsFromHMONITOR(hMonitor, count, monitors)) return false;
+
+            if (GetMonitorBrightness(monitors[0].hPhysicalMonitor, out uint min, out _, out uint max) && max > min)
+            {
+                _dxvaMonitors = monitors;
+                _dxvaMin = min;
+                _dxvaMax = max;
+                return true;
+            }
+
+            DestroyPhysicalMonitors(count, monitors);
+        }
+        catch
+        {
+            // DDC/CI not supported by monitor
+        }
+        return false;
+    }
+
+    public int GetBrightness()
+    {
+        if (!IsSupported) return 100;
+
+        try
+        {
+            if (_useWmi && _wmiService is not null)
+            {
+                object? items = _wmiService.GetType().InvokeMember(
+                    "ExecQuery",
+                    BindingFlags.InvokeMethod,
+                    null,
+                    _wmiService,
+                    ["SELECT CurrentBrightness FROM WmiMonitorBrightness"]);
+
+                if (items is IEnumerable enumerable)
+                {
+                    foreach (object item in enumerable)
+                    {
+                        object? val = item.GetType().InvokeMember(
+                            "CurrentBrightness",
+                            BindingFlags.GetProperty,
+                            null,
+                            item,
+                            null);
+                        return Convert.ToInt32(val);
+                    }
+                }
+            }
+            else if (_dxvaMonitors is { Length: > 0 })
+            {
+                if (GetMonitorBrightness(_dxvaMonitors[0].hPhysicalMonitor, out uint min, out uint cur, out uint max) && max > min)
+                {
+                    return (int)Math.Round((cur - min) * 100.0 / (max - min));
+                }
+            }
+        }
+        catch
+        {
+            // Ignore read errors
+        }
+
+        return 100;
+    }
+
+    public void SetBrightness(int percent)
+    {
+        if (!IsSupported) return;
+        int clamped = Math.Clamp(percent, 0, 100);
+        _lastBrightness = clamped;
+        _suppressPollUntil = DateTime.UtcNow.AddMilliseconds(700);
+
+        try
+        {
+            if (_useWmi && _wmiService is not null)
+            {
+                object? methods = _wmiService.GetType().InvokeMember(
+                    "ExecQuery",
+                    BindingFlags.InvokeMethod,
+                    null,
+                    _wmiService,
+                    ["SELECT * FROM WmiMonitorBrightnessMethods"]);
+
+                if (methods is IEnumerable enumerable)
+                {
+                    foreach (object m in enumerable)
+                    {
+                        m.GetType().InvokeMember(
+                            "WmiSetBrightness",
+                            BindingFlags.InvokeMethod,
+                            null,
+                            m,
+                            [0, (byte)clamped]);
+                    }
+                }
+            }
+            else if (_dxvaMonitors is { Length: > 0 })
+            {
+                uint target = (uint)Math.Round(_dxvaMin + (_dxvaMax - _dxvaMin) * (clamped / 100.0));
+                SetMonitorBrightness(_dxvaMonitors[0].hPhysicalMonitor, target);
+            }
+        }
+        catch
+        {
+            // Ignore write errors
+        }
+    }
+
+    private void PollWmiBrightness()
+    {
+        if (!_useWmi || _wmiService is null) return;
+        if (DateTime.UtcNow < _suppressPollUntil) return;
+        int current = GetBrightness();
+        if (current == _lastBrightness) return;
+
+        _lastBrightness = current;
+        BrightnessChanged?.Invoke(current);
+    }
+
+    public void Dispose()
+    {
+        _pollTimer?.Stop();
+        _pollTimer = null;
+        if (_dxvaMonitors is not null)
+        {
+            try
+            {
+                DestroyPhysicalMonitors((uint)_dxvaMonitors.Length, _dxvaMonitors);
+            }
+            catch
+            {
+                // Ignore cleanup errors
+            }
+            _dxvaMonitors = null;
+        }
+        _wmiService = null;
+    }
+}

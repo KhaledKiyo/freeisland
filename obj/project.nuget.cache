@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "dgSpecHash": "/t4Elnwk4VQ=",
+  "success": true,
+  "projectFilePath": "C:\\Users\\khaled\\Documents\\Projects\\Playground\\freeisland\\FreeIsland.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\khaled\\.nuget\\packages\\microsoft.windows.sdk.net.ref\\10.0.19041.56\\microsoft.windows.sdk.net.ref.10.0.19041.56.nupkg.sha512"
+  ],
+  "logs": []
+}
