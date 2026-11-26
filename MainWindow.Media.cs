@@ -43,7 +43,7 @@ public partial class MainWindow
                     : new SolidColorBrush((Color)ColorConverter.ConvertFromString("#7A7A7A"));
             }
 
-            CompactTitleText.Text = info.HasSession ? info.Title : "FreeIsland";
+            CompactTitleText.Text = info.HasSession ? info.Title : string.Empty;
 
             if (info.IsPlaying)
                 StartEqualizer();

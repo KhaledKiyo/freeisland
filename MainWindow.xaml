@@ -71,7 +71,7 @@
                     <!-- Compact Label -->
                     <TextBlock x:Name="CompactTitleText"
                                Grid.Column="1"
-                               Text="FreeIsland"
+                               Text=""
                                Foreground="#EBEBEB"
                                FontSize="12"
                                FontWeight="Medium"
