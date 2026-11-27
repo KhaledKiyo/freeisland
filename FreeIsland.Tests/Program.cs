@@ -37,7 +37,15 @@ try
         DynamicColor = false,
         AutoHideFullscreen = false,
         MonitorDeviceName = @"\\.\DISPLAY2",
-        AccentHex = "#8AB4F8"
+        AccentHex = "#8AB4F8",
+        BadgeTime = true,
+        BadgeVolume = false,
+        BadgeBrightness = true,
+        BadgeBattery = true,
+        ScrollVolume = false,
+        ShowOsdPopups = false,
+        CollapseDelayMs = 700,
+        Use24HourClock = false
     };
     SettingsService.Save(custom, tempDir);
     var reloaded = SettingsService.Load(tempDir);
@@ -49,7 +57,15 @@ try
         !reloaded.DynamicColor &&
         !reloaded.AutoHideFullscreen &&
         reloaded.MonitorDeviceName == @"\\.\DISPLAY2" &&
-        reloaded.AccentHex == "#8AB4F8",
+        reloaded.AccentHex == "#8AB4F8" &&
+        reloaded.BadgeTime &&
+        !reloaded.BadgeVolume &&
+        reloaded.BadgeBrightness &&
+        reloaded.BadgeBattery &&
+        !reloaded.ScrollVolume &&
+        !reloaded.ShowOsdPopups &&
+        reloaded.CollapseDelayMs == 700 &&
+        !reloaded.Use24HourClock,
         "SettingsService round-trips all AppSettings properties");
 
     // 2. SettingsService corrupt JSON fallback

@@ -9,6 +9,10 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>FreeIsland</AssemblyName>
     <RootNamespace>FreeIsland</RootNamespace>
+    <Version>1.1.0</Version>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
+    <InformationalVersion>1.1.0</InformationalVersion>
     <DefaultItemExcludes>$(DefaultItemExcludes);FreeIsland.Tests\**</DefaultItemExcludes>
   </PropertyGroup>
 

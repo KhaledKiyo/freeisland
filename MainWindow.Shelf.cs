@@ -24,6 +24,7 @@ public partial class MainWindow
 
     private void Window_PreviewDragLeave(object sender, DragEventArgs e)
     {
+        if (_isDraggingApp) return;
         _isDraggingOver = false;
         _collapseTimer.Start();
     }

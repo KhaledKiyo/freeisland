@@ -13,6 +13,14 @@ public sealed class AppSettings
     public bool AutoHideFullscreen { get; set; } = true;
     public string MonitorDeviceName { get; set; } = string.Empty;
     public string AccentHex { get; set; } = "#FFFFFF";
+    public bool BadgeTime { get; set; }
+    public bool BadgeVolume { get; set; }
+    public bool BadgeBrightness { get; set; }
+    public bool BadgeBattery { get; set; }
+    public bool ScrollVolume { get; set; } = true;
+    public bool ShowOsdPopups { get; set; } = true;
+    public int CollapseDelayMs { get; set; } = 320;
+    public bool Use24HourClock { get; set; } = true;
 }
 
 public static class SettingsService

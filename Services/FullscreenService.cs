@@ -27,6 +27,9 @@ public sealed class FullscreenService : IDisposable
     private static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
+
+    [DllImport("user32.dll")]
     private static extern IntPtr GetDesktopWindow();
 
     [DllImport("user32.dll")]
@@ -39,6 +42,10 @@ public sealed class FullscreenService : IDisposable
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsZoomed(IntPtr hWnd);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -107,6 +114,9 @@ public sealed class FullscreenService : IDisposable
     {
         IntPtr fg = GetForegroundWindow();
         if (fg == IntPtr.Zero || fg == _selfHwnd) return false;
+        IntPtr root = GetAncestor(fg, 2 /* GA_ROOT */);
+        if (root != IntPtr.Zero) fg = root;
+        if (fg == _selfHwnd) return false;
         if (fg == GetDesktopWindow() || fg == GetShellWindow()) return false;
         if (!IsWindowVisible(fg) || IsIconic(fg)) return false;
 
@@ -129,16 +139,18 @@ public sealed class FullscreenService : IDisposable
             }
         }
 
+        if (IsZoomed(fg)) return true;
+
         if (!GetWindowRect(fg, out var winRect)) return false;
 
         var monInfo = new MonitorInfo { cbSize = Marshal.SizeOf<MonitorInfo>() };
         if (!GetMonitorInfo(fgMonitor, ref monInfo)) return false;
 
         var monRect = monInfo.rcMonitor;
-        return winRect.Left <= monRect.Left
-            && winRect.Top <= monRect.Top
-            && winRect.Right >= monRect.Right
-            && winRect.Bottom >= monRect.Bottom;
+        return winRect.Left <= monRect.Left + 2
+            && winRect.Top <= monRect.Top + 2
+            && winRect.Right >= monRect.Right - 2
+            && winRect.Bottom >= monRect.Bottom - 2;
     }
 
     public void Dispose()

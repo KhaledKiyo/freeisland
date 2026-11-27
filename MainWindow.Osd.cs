@@ -24,6 +24,9 @@ public partial class MainWindow
             VolumePercentText.Text = isMuted ? "Muted" : $"{percent}%";
             VolumeOnIcon.Visibility = isMuted ? Visibility.Collapsed : Visibility.Visible;
             VolumeMuteIcon.Visibility = isMuted ? Visibility.Visible : Visibility.Collapsed;
+            HeaderVolumeOnIcon.Visibility = isMuted ? Visibility.Collapsed : Visibility.Visible;
+            HeaderVolumeMuteIcon.Visibility = isMuted ? Visibility.Visible : Visibility.Collapsed;
+            HeaderMuteBtn.ToolTip = isMuted ? "Unmute" : $"Mute ({percent}%)";
 
             bool showOsd = _hasInitialVolume && !_isExpanded;
             _hasInitialVolume = true;
@@ -45,6 +48,7 @@ public partial class MainWindow
     {
         Dispatcher.Invoke(() =>
         {
+            _currentBrightness = percent;
             _updatingBrightnessFromOs = true;
             BrightnessSlider.Value = percent;
             _updatingBrightnessFromOs = false;
@@ -106,6 +110,7 @@ public partial class MainWindow
         if (_brightnessService.IsSupported)
         {
             int b = _brightnessService.GetBrightness();
+            _currentBrightness = b;
             _updatingBrightnessFromOs = true;
             BrightnessSlider.Value = b;
             _updatingBrightnessFromOs = false;
@@ -135,8 +140,10 @@ public partial class MainWindow
     {
         if (_updatingBrightnessFromOs || !IsLoaded || !_brightnessService.IsSupported) return;
         int val = (int)Math.Round(e.NewValue);
+        _currentBrightness = val;
         BrightnessPercentText.Text = $"{val}%";
         _brightnessService.SetBrightness(val);
+        UpdateCompactBadge();
     }
 
     private void SnipBtn_Click(object sender, RoutedEventArgs e)
@@ -215,21 +222,102 @@ public partial class MainWindow
         {
             CompactBadgeText.Text = _osdText;
             CompactBadgeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_settings.AccentHex));
+            CompactBadgeText.Visibility = Visibility.Visible;
         }
         else if (_focusRunning)
         {
             CompactBadgeText.Text = $"{(int)_focusRemaining.TotalMinutes:D2}:{_focusRemaining.Seconds:D2}";
             CompactBadgeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_settings.AccentHex));
+            CompactBadgeText.Visibility = Visibility.Visible;
         }
         else
         {
-            CompactBadgeText.Text = _isMuted ? "Muted" : $"{_currentVolume}%";
-            CompactBadgeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#9A9A9A"));
+            string custom = BuildCustomCompactBadge();
+            if (string.IsNullOrEmpty(custom) || (_mediaIsPlaying && _settings.CompactWidth < 145))
+            {
+                CompactBadgeText.Text = string.Empty;
+                CompactBadgeText.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                CompactBadgeText.Text = custom;
+                CompactBadgeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#9A9A9A"));
+                CompactBadgeText.Visibility = Visibility.Visible;
+            }
         }
+
+        UpdateCompactAdaptiveLayout();
+    }
+
+    private void UpdateCompactAdaptiveLayout()
+    {
+        double w = _settings.CompactWidth;
+        if (w < 135)
+        {
+            CompactView.Margin = new Thickness(7, 0, 8, 0);
+            CompactTitleHost.Margin = new Thickness(6, 0, 4, 0);
+        }
+        else if (w < 170)
+        {
+            CompactView.Margin = new Thickness(8, 0, 10, 0);
+            CompactTitleHost.Margin = new Thickness(7, 0, 6, 0);
+        }
+        else
+        {
+            CompactView.Margin = new Thickness(9, 0, 11, 0);
+            CompactTitleHost.Margin = new Thickness(8, 0, 8, 0);
+        }
+
+        CompactArtBorder.Visibility = (_osdActive && w < 130) ? Visibility.Collapsed : Visibility.Visible;
+
+        bool hideTitleForNarrowOverlay = w <= 130 || (_osdActive && w < 155) || (_focusRunning && w < 140);
+        CompactTitleHost.Visibility = hideTitleForNarrowOverlay ? Visibility.Collapsed : Visibility.Visible;
+
+        if (_mediaIsPlaying)
+        {
+            bool useCava = w <= 130 && !_osdActive && !_focusRunning && !_isExpanded;
+            if (useCava)
+            {
+                EqualizerPanel.Visibility = Visibility.Collapsed;
+                StartCava();
+            }
+            else
+            {
+                StopCava();
+                EqualizerPanel.Visibility = (_osdActive && w < 155) ? Visibility.Collapsed : Visibility.Visible;
+            }
+        }
+        else
+        {
+            StopCava();
+        }
+    }
+
+    private string BuildCustomCompactBadge()
+    {
+        var parts = new List<string>(4);
+        if (_settings.BadgeTime)
+            parts.Add(DateTime.Now.ToString(_settings.Use24HourClock ? "HH:mm" : "h:mm tt"));
+        if (_settings.BadgeVolume)
+            parts.Add(_isMuted ? "Muted" : $"Vol {_currentVolume}%");
+        if (_settings.BadgeBrightness && _brightnessService.IsSupported)
+            parts.Add($"Bri {_currentBrightness}%");
+        if (_settings.BadgeBattery)
+        {
+            var power = System.Windows.Forms.SystemInformation.PowerStatus;
+            if (!power.BatteryChargeStatus.HasFlag(System.Windows.Forms.BatteryChargeStatus.NoSystemBattery))
+            {
+                int pct = (int)Math.Round(power.BatteryLifePercent * 100);
+                parts.Add($"Bat {pct}%");
+            }
+        }
+        return string.Join(" · ", parts);
     }
 
     private void ShowCompactOsd(string label, int percent, OsdIconKind icon)
     {
+        if (!_settings.ShowOsdPopups) return;
+
         if (_isFullscreenCompact && !_isExpanded)
         {
             TransitionCompactSurface(toMiniNotch: false);

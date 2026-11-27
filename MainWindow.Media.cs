@@ -22,6 +22,7 @@ public partial class MainWindow
 
             MediaTitleText.Text = info.Title;
             MediaArtistText.Text = info.Artist;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, UpdateMediaTitleMarquee);
 
             PlayIcon.Visibility = info.IsPlaying ? Visibility.Collapsed : Visibility.Visible;
             PauseIcon.Visibility = info.IsPlaying ? Visibility.Visible : Visibility.Collapsed;
@@ -44,6 +45,7 @@ public partial class MainWindow
             }
 
             CompactTitleText.Text = info.HasSession ? info.Title : string.Empty;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, UpdateCompactTitleMarquee);
 
             if (info.IsPlaying)
                 StartEqualizer();
@@ -51,6 +53,7 @@ public partial class MainWindow
                 StopEqualizer();
 
             UpdateDynamicTheme();
+            UpdateCompactBadge();
             RenderWaveProgress();
         });
     }
@@ -144,7 +147,7 @@ public partial class MainWindow
 
     private void StartEqualizer()
     {
-        EqualizerPanel.Visibility = Visibility.Visible;
+        UpdateCompactAdaptiveLayout();
         if (_equalizerRunning) return;
         _equalizerRunning = true;
 
@@ -160,6 +163,71 @@ public partial class MainWindow
         EqBar2.BeginAnimation(HeightProperty, null);
         EqBar3.BeginAnimation(HeightProperty, null);
         EqualizerPanel.Visibility = Visibility.Collapsed;
+        StopCava();
+    }
+
+    private void StartCava()
+    {
+        CavaVisualizerPanel.Visibility = Visibility.Visible;
+        if (!_cavaTimer.IsEnabled)
+        {
+            _cavaTimer.Start();
+        }
+    }
+
+    private void StopCava()
+    {
+        if (_cavaTimer.IsEnabled)
+        {
+            _cavaTimer.Stop();
+        }
+        CavaVisualizerPanel.Visibility = Visibility.Collapsed;
+    }
+
+    private void UpdateCavaBars()
+    {
+        if (!_mediaIsPlaying || CavaVisualizerPanel.Visibility != Visibility.Visible)
+        {
+            StopCava();
+            return;
+        }
+
+        float audioPeak = _audioService.GetAudioPeak();
+        double energy = audioPeak > 0.015f
+            ? Math.Clamp(Math.Pow(audioPeak, 0.55) * 1.15, 0.25, 1.0)
+            : 0.24;
+
+        _cavaPhase += 0.20 + energy * 0.18;
+
+        int count = _cavaBars.Length;
+        double half = (count - 1) / 2.0;
+
+        for (int i = 0; i < count; i++)
+        {
+            double x = (i - half) / half; // -1..+1
+            double envelope = 1.0 - 0.36 * (x * x);
+            double wave1 = Math.Sin(_cavaPhase + i * 0.65);
+            double wave2 = Math.Sin(_cavaPhase * 1.73 - i * 1.15);
+            double wave3 = Math.Cos(_cavaPhase * 0.85 + i * 0.42);
+            double jitter = (Random.Shared.NextDouble() - 0.5) * 0.34 * energy;
+
+            double raw = (0.44 + 0.28 * wave1 + 0.18 * wave2 + 0.12 * wave3 + jitter)
+                         * envelope
+                         * (0.36 + 0.72 * energy);
+            double target = Math.Clamp(raw, 0.12, 1.0);
+
+            if (target > _cavaLevels[i])
+            {
+                _cavaLevels[i] += (target - _cavaLevels[i]) * 0.55;
+            }
+            else
+            {
+                _cavaLevels[i] = Math.Max(target, _cavaLevels[i] - 0.075);
+            }
+
+            _cavaBars[i].Height = 3.0 + _cavaLevels[i] * 17.0;
+            _cavaBars[i].Opacity = 0.55 + 0.45 * _cavaLevels[i];
+        }
     }
 
     private static void AnimateEqBar(FrameworkElement bar, double min, double max, int ms)

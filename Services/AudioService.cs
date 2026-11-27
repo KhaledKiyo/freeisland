@@ -5,6 +5,7 @@ namespace FreeIsland.Services;
 public sealed class AudioService : IDisposable
 {
     private IAudioEndpointVolume? _endpointVolume;
+    private IAudioMeterInformation? _meterInfo;
     private VolumeCallback? _callback;
 
     public event Action<int, bool>? VolumeChanged;
@@ -20,6 +21,17 @@ public sealed class AudioService : IDisposable
             device.Activate(ref iid, 23 /* CLSCTX_ALL */, IntPtr.Zero, out var volumeObj);
             _endpointVolume = (IAudioEndpointVolume)volumeObj;
 
+            try
+            {
+                var meterIid = typeof(IAudioMeterInformation).GUID;
+                device.Activate(ref meterIid, 23 /* CLSCTX_ALL */, IntPtr.Zero, out var meterObj);
+                _meterInfo = (IAudioMeterInformation)meterObj;
+            }
+            catch
+            {
+                _meterInfo = null;
+            }
+
             _callback = new VolumeCallback((vol, muted) => VolumeChanged?.Invoke(vol, muted));
             _endpointVolume.RegisterControlChangeNotify(_callback);
 
@@ -29,6 +41,20 @@ public sealed class AudioService : IDisposable
         catch
         {
             // Audio endpoint unavailable
+        }
+    }
+
+    public float GetAudioPeak()
+    {
+        if (_meterInfo is null) return 0f;
+        try
+        {
+            _meterInfo.GetPeakValue(out float peak);
+            return Math.Clamp(peak, 0f, 1f);
+        }
+        catch
+        {
+            return 0f;
         }
     }
 
@@ -74,6 +100,16 @@ public sealed class AudioService : IDisposable
         }
         _callback = null;
         _endpointVolume = null;
+        _meterInfo = null;
+    }
+
+    [Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioMeterInformation
+    {
+        int GetPeakValue(out float pfPeak);
+        int GetMeteringChannelCount(out uint pnChannelCount);
+        int GetChannelsPeakValues(uint u32ChannelCount, IntPtr afPeakValues);
+        int QueryHardwareSupport(out uint pdwHardwareSupportMask);
     }
 
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]

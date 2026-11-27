@@ -35,8 +35,8 @@ public sealed record ClipItem(string Preview, string FullText, bool IsPinned = f
 public partial class MainWindow : Window
 {
     private const double CompactHeight = 34;
-    private const double MaxExpandedWidth = 440;
-    private const double MaxExpandedHeight = 250;
+    private const double MaxExpandedWidth = 468;
+    private const double MaxExpandedHeight = 320;
     private const double FullscreenNotchWidth = 76;
     private const double FullscreenNotchHeight = 14;
 
@@ -47,10 +47,13 @@ public partial class MainWindow : Window
     private readonly FullscreenService _fullscreenService = new();
     private readonly LockKeyService _lockKeyService = new();
     private readonly HotkeyService _hotkeyService = new();
+    private readonly SpeedTestService _speedTestService = new();
     private readonly DispatcherTimer _collapseTimer;
     private readonly DispatcherTimer _focusTimer;
     private readonly DispatcherTimer _waveTimer;
+    private readonly DispatcherTimer _cavaTimer;
     private readonly DispatcherTimer _osdTimer;
+    private readonly DispatcherTimer _badgeTimer;
 
     private readonly ObservableCollection<ShelfFileItem> _shelfFiles = [];
     private readonly ObservableCollection<ClipItem> _clipHistory = [];
@@ -60,9 +63,11 @@ public partial class MainWindow : Window
     private Point _dragStartPoint;
     private bool _isExpanded;
     private bool _isDraggingOver;
+    private bool _isDraggingApp;
+    private bool _isDialogOpen;
     private bool _updatingVolumeFromOs;
     private bool _updatingBrightnessFromOs;
-    private bool _updatingSettingsUi;
+    private SettingsWindow? _settingsWindow;
     private bool _equalizerRunning;
     private bool _isFullscreenCompact;
     private bool _hasInitialVolume;
@@ -75,6 +80,7 @@ public partial class MainWindow : Window
     private int _focusPresetMinutes = 25;
     private bool _focusRunning;
     private int _currentVolume = 100;
+    private int _currentBrightness = 100;
     private bool _isMuted;
 
     // Media timeline state
@@ -83,6 +89,9 @@ public partial class MainWindow : Window
     private DateTimeOffset _mediaUpdated = DateTimeOffset.UtcNow;
     private bool _mediaIsPlaying;
     private double _wavePhase;
+    private double _cavaPhase;
+    private readonly double[] _cavaLevels = new double[12];
+    private readonly System.Windows.Controls.Border[] _cavaBars;
     private Color? _currentDominantColor;
     private double _monitorBaseTop;
 
@@ -99,7 +108,7 @@ public partial class MainWindow : Window
         _collapseTimer.Tick += (_, _) =>
         {
             _collapseTimer.Stop();
-            if (!IslandBorder.IsMouseOver && !_isDraggingOver && !NotesTextBox.IsKeyboardFocusWithin)
+            if (!IslandBorder.IsMouseOver && !IsInteracting())
             {
                 SetExpanded(false);
             }
@@ -116,8 +125,23 @@ public partial class MainWindow : Window
             RenderWaveProgress();
         };
 
+        _cavaBars =
+        [
+            CavaBar0, CavaBar1, CavaBar2, CavaBar3, CavaBar4, CavaBar5,
+            CavaBar6, CavaBar7, CavaBar8, CavaBar9, CavaBar10, CavaBar11
+        ];
+        _cavaTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        _cavaTimer.Tick += (_, _) => UpdateCavaBars();
+
         _osdTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
         _osdTimer.Tick += (_, _) => HideCompactOsd();
+
+        _badgeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _badgeTimer.Tick += (_, _) =>
+        {
+            if (!_osdActive && !_focusRunning)
+                UpdateCompactBadge();
+        };
 
         Loaded += MainWindow_Loaded;
         Closed += MainWindow_Closed;
@@ -162,7 +186,9 @@ public partial class MainWindow : Window
         _collapseTimer.Stop();
         _focusTimer.Stop();
         _waveTimer.Stop();
+        _cavaTimer.Stop();
         _osdTimer.Stop();
+        _badgeTimer.Stop();
         StopEqualizer();
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         _hotkeyService.Dispose();
@@ -172,6 +198,7 @@ public partial class MainWindow : Window
         _brightnessService.Dispose();
         _mediaService.Dispose();
         _audioService.Dispose();
+        DisposeSpeedTest();
     }
 
     public void CenterAtTop()
@@ -215,9 +242,16 @@ public partial class MainWindow : Window
             SetExpanded(true);
     }
 
+    private bool IsInteracting() =>
+        _isDraggingOver
+        || _isDraggingApp
+        || _isDialogOpen
+        || NotesTextBox.IsKeyboardFocusWithin
+        || Mouse.Captured is not null;
+
     private void IslandBorder_MouseLeave(object sender, MouseEventArgs e)
     {
-        if (!_isDraggingOver && !NotesTextBox.IsKeyboardFocusWithin)
+        if (!IsInteracting())
             _collapseTimer.Start();
     }
 
@@ -240,10 +274,60 @@ public partial class MainWindow : Window
 
     private void IslandBorder_MouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (_isExpanded) return;
+        if (_isExpanded || !_settings.ScrollVolume) return;
         e.Handled = true;
         int delta = e.Delta > 0 ? 4 : -4;
         _audioService.SetVolume(Math.Clamp(_currentVolume + delta, 0, 100));
+    }
+
+    private void CompactTitle_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateCompactTitleMarquee();
+    private void MediaTitle_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateMediaTitleMarquee();
+
+    private void UpdateCompactTitleMarquee() =>
+        UpdateMarquee(CompactTitleHost, CompactTitleText, CompactTitleScrollTransform);
+
+    private void UpdateMediaTitleMarquee() =>
+        UpdateMarquee(MediaTitleHost, MediaTitleText, MediaTitleScrollTransform);
+
+    private static void UpdateMarquee(FrameworkElement host, System.Windows.Controls.TextBlock text, TranslateTransform transform)
+    {
+        transform.BeginAnimation(TranslateTransform.XProperty, null);
+        transform.X = 0;
+
+        if (string.IsNullOrEmpty(text.Text)) return;
+
+        double hostWidth = host.ActualWidth;
+        double textWidth = text.ActualWidth;
+        if (hostWidth <= 0 || textWidth <= hostWidth + 2) return;
+
+        double overflow = textWidth - hostWidth + 6;
+        double scrollSeconds = Math.Max(1.8, overflow / 28.0);
+        const double pauseSeconds = 1.2;
+
+        var t1 = TimeSpan.FromSeconds(pauseSeconds);
+        var t2 = t1 + TimeSpan.FromSeconds(scrollSeconds);
+        var t3 = t2 + TimeSpan.FromSeconds(pauseSeconds);
+        var t4 = t3 + TimeSpan.FromSeconds(scrollSeconds);
+
+        var anim = new DoubleAnimationUsingKeyFrames
+        {
+            RepeatBehavior = RepeatBehavior.Forever
+        };
+        anim.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        anim.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(t1)));
+        anim.KeyFrames.Add(new LinearDoubleKeyFrame(-overflow, KeyTime.FromTimeSpan(t2)));
+        anim.KeyFrames.Add(new LinearDoubleKeyFrame(-overflow, KeyTime.FromTimeSpan(t3)));
+        anim.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(t4)));
+
+        transform.BeginAnimation(TranslateTransform.XProperty, anim);
+    }
+
+    private void ListScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.ScrollViewer sv) return;
+        e.Handled = true;
+        double step = -e.Delta * 0.18;
+        sv.ScrollToVerticalOffset(Math.Clamp(sv.VerticalOffset + step, 0, sv.ScrollableHeight));
     }
 
     private void SetExpanded(bool expand)
@@ -297,6 +381,7 @@ public partial class MainWindow : Window
             ExpandedSlideTransform.BeginAnimation(TranslateTransform.YProperty, slideUp);
 
             _waveTimer.Start();
+            StopCava();
             RenderWaveProgress();
             if (ToolsPanel.Visibility == Visibility.Visible)
             {
@@ -311,6 +396,7 @@ public partial class MainWindow : Window
         {
             WindowHelper.SetNoActivate(this, true);
             _waveTimer.Stop();
+            UpdateCompactAdaptiveLayout();
             ExpandedView.BeginAnimation(OpacityProperty, null);
             ExpandedSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
             ExpandedView.Visibility = Visibility.Collapsed;
@@ -346,14 +432,14 @@ public partial class MainWindow : Window
 
     private static (double Width, double Height) GetTabSize(int index) => index switch
     {
-        0 => (400, 176), // Media
-        1 => (410, 196), // Shelf
-        2 => (410, 215), // Clips
-        3 => (420, 225), // Notes
-        4 => (420, 210), // Apps
-        5 => (400, 182), // System
-        6 => (420, 212), // Settings
-        _ => (400, 182)
+        0 => (420, 176), // Media
+        1 => (424, 196), // Shelf
+        2 => (424, 300), // Clips
+        3 => (432, 225), // Notes
+        4 => (445, 215), // Apps
+        5 => (420, 182), // System
+        6 => (424, 186), // Speed
+        _ => (420, 182)
     };
 
     private void SelectTab(int index)
@@ -374,7 +460,7 @@ public partial class MainWindow : Window
         NotesPanel.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
         AppsPanel.Visibility = index == 4 ? Visibility.Visible : Visibility.Collapsed;
         ToolsPanel.Visibility = index == 5 ? Visibility.Visible : Visibility.Collapsed;
-        SettingsPanel.Visibility = index == 6 ? Visibility.Visible : Visibility.Collapsed;
+        SpeedPanel.Visibility = index == 6 ? Visibility.Visible : Visibility.Collapsed;
 
         if (index == 5 && IsLoaded)
         {
@@ -412,8 +498,8 @@ public partial class MainWindow : Window
         TabToolsBtn.Background = index == 5 ? activeBg : inactiveBg;
         TabToolsBtn.Foreground = index == 5 ? activeFg : inactiveFg;
 
-        TabSettingsBtn.Background = index == 6 ? activeBg : inactiveBg;
-        TabSettingsBtn.Foreground = index == 6 ? activeFg : inactiveFg;
+        TabSpeedBtn.Background = index == 6 ? activeBg : inactiveBg;
+        TabSpeedBtn.Foreground = index == 6 ? activeFg : inactiveFg;
     }
 
     private void TabMediaBtn_Click(object sender, RoutedEventArgs e) => SelectTab(0);
@@ -422,7 +508,21 @@ public partial class MainWindow : Window
     private void TabNotesBtn_Click(object sender, RoutedEventArgs e) => SelectTab(3);
     private void TabAppsBtn_Click(object sender, RoutedEventArgs e) => SelectTab(4);
     private void TabToolsBtn_Click(object sender, RoutedEventArgs e) => SelectTab(5);
-    private void TabSettingsBtn_Click(object sender, RoutedEventArgs e) => SelectTab(6);
+    private void TabSpeedBtn_Click(object sender, RoutedEventArgs e) => SelectTab(6);
+    private void TabSettingsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        SetExpanded(false);
+        if (_settingsWindow is { IsLoaded: true })
+        {
+            _settingsWindow.BringToFrontTemporarily();
+            return;
+        }
+
+        _settingsWindow = new SettingsWindow(_settings, ApplySettings, CenterAtTop);
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Show();
+        _settingsWindow.BringToFrontTemporarily();
+    }
 
     private void PickColorBtn_Click(object sender, RoutedEventArgs e)
     {
@@ -463,8 +563,6 @@ public partial class MainWindow : Window
 
     private void ApplySettings()
     {
-        _updatingSettingsUi = true;
-
         if (!_isFullscreenCompact)
         {
             BeginAnimation(TopProperty, null);
@@ -478,23 +576,17 @@ public partial class MainWindow : Window
             IslandBorder.Width = _settings.CompactWidth;
         }
 
-        WidthSlider.Value = _settings.CompactWidth;
-        WidthValueText.Text = $"{(int)_settings.CompactWidth}";
+        _collapseTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(_settings.CollapseDelayMs, 120, 1200));
 
-        OpacitySlider.Value = Math.Round(_settings.Opacity * 100);
-        OpacityValueText.Text = $"{(int)Math.Round(_settings.Opacity * 100)}%";
+        if (_settings.BadgeTime || _settings.BadgeBattery)
+            _badgeTimer.Start();
+        else
+            _badgeTimer.Stop();
 
-        ToggleFloatingBtn.Content = _settings.FloatingTop ? "Floating" : "Flush";
-        ToggleHoverBtn.Content = _settings.ExpandOnHover ? "Hover" : "Click";
-        ToggleDynamicColorBtn.Content = _settings.DynamicColor ? "Dynamic: On" : "Dynamic: Off";
-        ToggleAutoHideBtn.Content = _settings.AutoHideFullscreen ? "FS: On" : "FS: Off";
-        CycleMonitorBtn.Content = GetMonitorButtonLabel();
-        ToggleStartupBtn.Content = StartupService.IsEnabled() ? "Startup: On" : "Startup: Off";
-
-        _updatingSettingsUi = false;
         UpdateFullscreenVisibility();
         UpdateDynamicTheme();
         UpdateCompactBadge();
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, UpdateCompactTitleMarquee);
     }
 
     private void UpdateDynamicTheme()
@@ -542,7 +634,12 @@ public partial class MainWindow : Window
         EqBar1.Background = accentBrush;
         EqBar2.Background = accentBrush;
         EqBar3.Background = accentBrush;
+        foreach (var bar in _cavaBars)
+        {
+            bar.Background = accentBrush;
+        }
         PlayPauseBtn.Background = accentBrush;
+        SpeedProgressFill.Background = accentBrush;
         UpdateMiniNotchIndicator(targetAccent);
     }
 
@@ -564,97 +661,4 @@ public partial class MainWindow : Window
         (byte)Math.Clamp(a.R + (b.R - a.R) * t, 0, 255),
         (byte)Math.Clamp(a.G + (b.G - a.G) * t, 0, 255),
         (byte)Math.Clamp(a.B + (b.B - a.B) * t, 0, 255));
-
-    private void WidthSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (_updatingSettingsUi || !IsLoaded) return;
-        _settings.CompactWidth = Math.Round(e.NewValue);
-        WidthValueText.Text = $"{(int)_settings.CompactWidth}";
-        SettingsService.Save(_settings);
-    }
-
-    private void OpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (_updatingSettingsUi || !IsLoaded) return;
-        _settings.Opacity = Math.Clamp(e.NewValue / 100.0, 0.75, 1.0);
-        IslandBorder.Opacity = _settings.Opacity;
-        OpacityValueText.Text = $"{(int)Math.Round(_settings.Opacity * 100)}%";
-        SettingsService.Save(_settings);
-    }
-
-    private void ToggleFloatingBtn_Click(object sender, RoutedEventArgs e)
-    {
-        _settings.FloatingTop = !_settings.FloatingTop;
-        ApplySettings();
-        SettingsService.Save(_settings);
-    }
-
-    private void ToggleHoverBtn_Click(object sender, RoutedEventArgs e)
-    {
-        _settings.ExpandOnHover = !_settings.ExpandOnHover;
-        ApplySettings();
-        SettingsService.Save(_settings);
-    }
-
-    private void ToggleDynamicColorBtn_Click(object sender, RoutedEventArgs e)
-    {
-        _settings.DynamicColor = !_settings.DynamicColor;
-        ApplySettings();
-        SettingsService.Save(_settings);
-    }
-
-    private void ToggleAutoHideBtn_Click(object sender, RoutedEventArgs e)
-    {
-        _settings.AutoHideFullscreen = !_settings.AutoHideFullscreen;
-        ApplySettings();
-        SettingsService.Save(_settings);
-    }
-
-    private string GetMonitorButtonLabel()
-    {
-        var screens = System.Windows.Forms.Screen.AllScreens;
-        if (screens.Length <= 1 || string.IsNullOrEmpty(_settings.MonitorDeviceName))
-            return "Monitor: Primary";
-
-        int idx = Array.FindIndex(screens, s =>
-            string.Equals(s.DeviceName, _settings.MonitorDeviceName, StringComparison.OrdinalIgnoreCase));
-        if (idx < 0) return "Monitor: Primary";
-        return screens[idx].Primary ? "Monitor: Primary" : $"Monitor: {idx + 1}";
-    }
-
-    private void CycleMonitorBtn_Click(object sender, RoutedEventArgs e)
-    {
-        var screens = System.Windows.Forms.Screen.AllScreens;
-        if (screens.Length <= 1)
-        {
-            _settings.MonitorDeviceName = string.Empty;
-        }
-        else
-        {
-            int idx = Array.FindIndex(screens, s =>
-                string.Equals(s.DeviceName, _settings.MonitorDeviceName, StringComparison.OrdinalIgnoreCase));
-            int nextIdx = (idx + 1) % screens.Length;
-            _settings.MonitorDeviceName = screens[nextIdx].DeviceName;
-        }
-
-        CenterAtTop();
-        ApplySettings();
-        SettingsService.Save(_settings);
-    }
-
-    private void ToggleStartupBtn_Click(object sender, RoutedEventArgs e)
-    {
-        StartupService.SetEnabled(!StartupService.IsEnabled());
-        ToggleStartupBtn.Content = StartupService.IsEnabled() ? "Startup: On" : "Startup: Off";
-    }
-
-    private void AccentSwatch_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { Tag: string hex })
-        {
-            _settings.AccentHex = hex;
-            ApplySettings();
-            SettingsService.Save(_settings);
-        }
-    }
 }

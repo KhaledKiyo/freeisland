@@ -1,14 +1,22 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using FreeIsland.Services;
+using DragDrop = System.Windows.DragDrop;
+using DragDropEffects = System.Windows.DragDropEffects;
 using DragEventArgs = System.Windows.DragEventArgs;
+using DataFormats = System.Windows.DataFormats;
+using DataObject = System.Windows.DataObject;
+using MouseEventArgs = System.Windows.Input.MouseEventArgs;
 using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
+using Point = System.Windows.Point;
 
 namespace FreeIsland;
 
@@ -16,9 +24,69 @@ public sealed record PinnedAppViewItem(string Name, string ExecutablePath, Image
 
 public partial class MainWindow
 {
+    private const uint SHGFI_ICON = 0x000000100;
+    private const uint SHGFI_LARGEICON = 0x000000000;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    private struct SHFILEINFO
+    {
+        public IntPtr hIcon;
+        public int iIcon;
+        public uint dwAttributes;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string szDisplayName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)]
+        public string szTypeName;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Auto)]
+    private static extern IntPtr SHGetFileInfo(
+        string pszPath,
+        uint dwFileAttributes,
+        ref SHFILEINFO psfi,
+        uint cbFileInfo,
+        uint uFlags);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Auto)]
+    private static extern uint ExtractIconEx(
+        string lpszFile,
+        int nIconIndex,
+        IntPtr[]? phiconLarge,
+        IntPtr[]? phiconSmall,
+        uint nIcons);
+
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DestroyIcon(IntPtr hIcon);
+
+    [ComImport]
+    [Guid("00021401-0000-0000-C000-000000000046")]
+    private class ShellLink { }
+
+    [ComImport]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [Guid("000214F9-0000-0000-C000-000000000046")]
+    private interface IShellLinkW
+    {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszFile, int cchMaxPath, IntPtr pfd, int fFlags);
+        void GetIDList(out IntPtr ppidl);
+        void SetIDList(IntPtr pidl);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszName, int cchMaxName);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszDir, int cchMaxPath);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string pszDir);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszArgs, int cchMaxPath);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
+        void GetHotkey(out short pwHotkey);
+        void SetHotkey(short wHotkey);
+        void GetShowCmd(out int piShowCmd);
+        void SetShowCmd(int iShowCmd);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconPath, int cchIconPath, out int piIcon);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pszPathRel, int dwReserved);
+        void Resolve(IntPtr hwnd, int fFlags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
+    }
 
     private void LoadPinnedApps()
     {
@@ -53,10 +121,87 @@ public partial class MainWindow
         try
         {
             if (!File.Exists(path)) return null;
+
+            // Resolve .lnk shortcuts to their icon location or target executable so Windows doesn't add the shortcut arrow
+            if (string.Equals(Path.GetExtension(path), ".lnk", StringComparison.OrdinalIgnoreCase))
+            {
+                var lnkIcon = ExtractShortcutTargetIcon(path);
+                if (lnkIcon is not null) return lnkIcon;
+            }
+
+            var shfi = new SHFILEINFO();
+            SHGetFileInfo(path, 0, ref shfi, (uint)Marshal.SizeOf<SHFILEINFO>(), SHGFI_ICON | SHGFI_LARGEICON);
+            if (shfi.hIcon != IntPtr.Zero)
+            {
+                return CreateFrozenBitmapFromHIcon(shfi.hIcon);
+            }
+
             using var icon = System.Drawing.Icon.ExtractAssociatedIcon(path);
             if (icon is null) return null;
 
-            IntPtr hIcon = icon.Handle;
+            var fallbackSource = Imaging.CreateBitmapSourceFromHIcon(
+                icon.Handle,
+                Int32Rect.Empty,
+                BitmapSizeOptions.FromEmptyOptions());
+            fallbackSource.Freeze();
+            return fallbackSource;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static ImageSource? ExtractShortcutTargetIcon(string lnkPath)
+    {
+        try
+        {
+            var link = (IShellLinkW)new ShellLink();
+            ((IPersistFile)link).Load(lnkPath, 0);
+
+            var iconSb = new StringBuilder(260);
+            link.GetIconLocation(iconSb, iconSb.Capacity, out int iconIndex);
+            string iconPath = Environment.ExpandEnvironmentVariables(iconSb.ToString().Trim());
+            if (!string.IsNullOrWhiteSpace(iconPath) && File.Exists(iconPath))
+            {
+                var fromLocation = ExtractIconByIndex(iconPath, iconIndex);
+                if (fromLocation is not null) return fromLocation;
+            }
+
+            var targetSb = new StringBuilder(260);
+            link.GetPath(targetSb, targetSb.Capacity, IntPtr.Zero, 0);
+            string targetPath = Environment.ExpandEnvironmentVariables(targetSb.ToString().Trim());
+            if (!string.IsNullOrWhiteSpace(targetPath) && File.Exists(targetPath))
+            {
+                var shfi = new SHFILEINFO();
+                SHGetFileInfo(targetPath, 0, ref shfi, (uint)Marshal.SizeOf<SHFILEINFO>(), SHGFI_ICON | SHGFI_LARGEICON);
+                if (shfi.hIcon != IntPtr.Zero)
+                {
+                    return CreateFrozenBitmapFromHIcon(shfi.hIcon);
+                }
+            }
+        }
+        catch
+        {
+            // Fall back to standard extraction
+        }
+        return null;
+    }
+
+    private static ImageSource? ExtractIconByIndex(string filePath, int iconIndex)
+    {
+        var large = new IntPtr[1];
+        if (ExtractIconEx(filePath, iconIndex, large, null, 1) > 0 && large[0] != IntPtr.Zero)
+        {
+            return CreateFrozenBitmapFromHIcon(large[0]);
+        }
+        return null;
+    }
+
+    private static ImageSource CreateFrozenBitmapFromHIcon(IntPtr hIcon)
+    {
+        try
+        {
             var source = Imaging.CreateBitmapSourceFromHIcon(
                 hIcon,
                 Int32Rect.Empty,
@@ -64,9 +209,9 @@ public partial class MainWindow
             source.Freeze();
             return source;
         }
-        catch
+        finally
         {
-            return null;
+            DestroyIcon(hIcon);
         }
     }
 
@@ -80,17 +225,82 @@ public partial class MainWindow
             DereferenceLinks = false
         };
 
-        if (dialog.ShowDialog(this) == true)
+        _isDialogOpen = true;
+        _collapseTimer.Stop();
+        try
         {
-            foreach (var file in dialog.FileNames)
+            if (dialog.ShowDialog(this) == true)
             {
-                PinApp(file);
+                foreach (var file in dialog.FileNames)
+                {
+                    PinApp(file);
+                }
+            }
+        }
+        finally
+        {
+            _isDialogOpen = false;
+        }
+    }
+
+    private const string AppDragFormat = "FreeIslandPinnedApp";
+    private Point _appDragStartPoint;
+    private string? _draggingAppPath;
+    private bool _didDragApp;
+
+    private void AppItem_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string path }) return;
+        _appDragStartPoint = e.GetPosition(null);
+        _draggingAppPath = path;
+        _didDragApp = false;
+    }
+
+    private void AppItem_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || string.IsNullOrEmpty(_draggingAppPath)) return;
+
+        Point current = e.GetPosition(null);
+        if (Math.Abs(current.X - _appDragStartPoint.X) < SystemParameters.MinimumHorizontalDragDistance
+            && Math.Abs(current.Y - _appDragStartPoint.Y) < SystemParameters.MinimumVerticalDragDistance)
+        {
+            return;
+        }
+
+        _didDragApp = true;
+        string dragPath = _draggingAppPath;
+        _draggingAppPath = null;
+        _isDraggingApp = true;
+        _isDraggingOver = true;
+        _collapseTimer.Stop();
+
+        try
+        {
+            DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(AppDragFormat, dragPath), DragDropEffects.Move);
+        }
+        finally
+        {
+            _isDraggingApp = false;
+            _isDraggingOver = false;
+            _collapseTimer.Stop();
+            SavePinnedApps();
+            if (!IslandBorder.IsMouseOver && !IsInteracting())
+            {
+                _collapseTimer.Start();
             }
         }
     }
 
-    private void AppItem_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private void AppItem_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        if (_didDragApp)
+        {
+            _didDragApp = false;
+            _draggingAppPath = null;
+            return;
+        }
+
+        _draggingAppPath = null;
         if (sender is not FrameworkElement { Tag: string path }) return;
 
         SetExpanded(false);
@@ -101,6 +311,40 @@ public partial class MainWindow
         catch
         {
             // Ignore launch errors for missing targets
+        }
+    }
+
+    private void AppItem_DragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(AppDragFormat)) return;
+        e.Effects = DragDropEffects.Move;
+        e.Handled = true;
+
+        if (e.Data.GetData(AppDragFormat) is not string sourcePath) return;
+        if (sender is not FrameworkElement { Tag: string targetPath }) return;
+        if (string.Equals(sourcePath, targetPath, StringComparison.OrdinalIgnoreCase)) return;
+
+        int oldIndex = -1;
+        int newIndex = -1;
+        for (int i = 0; i < _pinnedApps.Count; i++)
+        {
+            if (string.Equals(_pinnedApps[i].ExecutablePath, sourcePath, StringComparison.OrdinalIgnoreCase))
+                oldIndex = i;
+            else if (string.Equals(_pinnedApps[i].ExecutablePath, targetPath, StringComparison.OrdinalIgnoreCase))
+                newIndex = i;
+        }
+
+        if (oldIndex >= 0 && newIndex >= 0 && oldIndex != newIndex)
+        {
+            _pinnedApps.Move(oldIndex, newIndex);
+        }
+    }
+
+    private void AppItem_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(AppDragFormat))
+        {
+            e.Handled = true;
         }
     }
 
@@ -152,9 +396,24 @@ public partial class MainWindow
             || string.Equals(ext, ".lnk", StringComparison.OrdinalIgnoreCase);
     }
 
+    private void AppsPanel_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(AppDragFormat))
+        {
+            e.Effects = DragDropEffects.Move;
+            e.Handled = true;
+        }
+    }
+
     private void AppsPanel_Drop(object sender, DragEventArgs e)
     {
         _isDraggingOver = false;
+        if (e.Data.GetDataPresent(AppDragFormat))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         if (e.Data.GetData(DataFormats.FileDrop) is not string[] paths) return;
 
