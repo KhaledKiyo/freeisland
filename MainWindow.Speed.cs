@@ -45,13 +45,13 @@ public partial class MainWindow
     private void UpdateSpeedTestUi(SpeedTestProgress state)
     {
         if (state.PingMs is { } ping)
-            SpeedPingText.Text = ping < 10 ? $"{ping:F1}" : $"{ping:F0}";
+            SpeedPingText.Text = SpeedTestService.FormatPingMs(ping);
 
         if (state.DownloadMbps is { } down)
-            SpeedDownloadText.Text = down >= 100 ? $"{down:F0}" : $"{down:F1}";
+            SpeedDownloadText.Text = SpeedTestService.FormatSpeedMbps(down);
 
         if (state.UploadMbps is { } up)
-            SpeedUploadText.Text = up >= 100 ? $"{up:F0}" : $"{up:F1}";
+            SpeedUploadText.Text = SpeedTestService.FormatSpeedMbps(up);
 
         double trackWidth = SpeedProgressTrack.ActualWidth;
         if (trackWidth > 0)

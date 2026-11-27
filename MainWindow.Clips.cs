@@ -1,4 +1,7 @@
+using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using FreeIsland.Services;
 
@@ -6,6 +9,8 @@ namespace FreeIsland;
 
 public partial class MainWindow
 {
+    private ICollectionView? _clipsView;
+
     private void LoadSavedClips()
     {
         var saved = ClipStorageService.Load();
@@ -13,8 +18,20 @@ public partial class MainWindow
         {
             _clipHistory.Add(clip);
         }
+
+        _clipsView = CollectionViewSource.GetDefaultView(_clipHistory);
+        _clipsView.Filter = FilterClipItem;
+
         SortAndTrimClips();
         UpdateClipsHeader();
+    }
+
+    private bool FilterClipItem(object obj)
+    {
+        if (obj is not ClipItem clip) return false;
+        var query = ClipsSearchBox?.Text?.Trim();
+        if (string.IsNullOrEmpty(query)) return true;
+        return clip.FullText.Contains(query, StringComparison.OrdinalIgnoreCase);
     }
 
     private void OnClipboardTextCopied(string text)
@@ -36,14 +53,49 @@ public partial class MainWindow
         });
     }
 
-    private async void ClipItem_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private async Task CopyClipTextAsync(string text)
     {
-        if (sender is not FrameworkElement { Tag: string text }) return;
-
         _clipboardService.CopyText(text);
         ClipsStatusText.Text = "Copied to clipboard";
         await Task.Delay(1200);
         ClipsStatusText.Text = "Click any clip to copy";
+    }
+
+    private async void ClipItem_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string text }) return;
+        await CopyClipTextAsync(text);
+    }
+
+    private async void CopyClipItem_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not FrameworkElement { Tag: string text }) return;
+        await CopyClipTextAsync(text);
+    }
+
+    private void ClipsSearchBox_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        FocusTextInput(ClipsSearchBox);
+    }
+
+    private void ClipsSearchBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        RestoreNoActivateOnLostFocus();
+    }
+
+    private void ClipsSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        var hasQuery = !string.IsNullOrEmpty(ClipsSearchBox.Text);
+        ClipsSearchPlaceholder.Visibility = hasQuery ? Visibility.Collapsed : Visibility.Visible;
+        ClearClipsSearchBtn.Visibility = hasQuery ? Visibility.Visible : Visibility.Collapsed;
+        _clipsView?.Refresh();
+        UpdateClipsHeader();
+    }
+
+    private void ClearClipsSearchBtn_Click(object sender, RoutedEventArgs e)
+    {
+        ClipsSearchBox.Clear();
     }
 
     private void PinClipItem_Click(object sender, RoutedEventArgs e)
@@ -99,6 +151,13 @@ public partial class MainWindow
         ClipStorageService.Save(_clipHistory);
     }
 
+    private void ClearAllClips_Click(object sender, RoutedEventArgs e)
+    {
+        _clipHistory.Clear();
+        UpdateClipsHeader();
+        ClipStorageService.Save(_clipHistory);
+    }
+
     private void SortAndTrimClips()
     {
         while (_clipHistory.Count > 15)
@@ -119,7 +178,12 @@ public partial class MainWindow
 
     private void UpdateClipsHeader()
     {
-        ClipsEmptyHint.Visibility = _clipHistory.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        TabClipsBtn.Content = _clipHistory.Count == 0 ? "Clips" : $"Clips ({_clipHistory.Count})";
+        bool hasAny = _clipHistory.Count > 0;
+        bool hasVisible = _clipsView is null ? hasAny : !_clipsView.IsEmpty;
+        ClipsEmptyHint.Text = hasAny && !hasVisible
+            ? "No matching clips"
+            : "Copy any text anywhere and it will appear here";
+        ClipsEmptyHint.Visibility = hasVisible ? Visibility.Collapsed : Visibility.Visible;
+        TabClipsBtn.Content = hasAny ? $"Clips ({_clipHistory.Count})" : "Clips";
     }
 }

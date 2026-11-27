@@ -107,7 +107,31 @@ try
         loadedApps[1].ExecutablePath.EndsWith("wt.exe", StringComparison.OrdinalIgnoreCase),
         "AppShortcutService round-trips pinned apps");
 
-    // 5. Service lifecycle sanity (FullscreenService, LockKeyService)
+    // 6. ShelfStorageService round-trip, corrupt fallback, and byte formatting
+    var shelfItems = new List<ShelfStoredItem>
+    {
+        new(@"C:\Users\me\Desktop\report.pdf", IsManagedTemp: false),
+        new(@"C:\Users\me\AppData\Local\FreeIsland\ShelfDrops\clip_1.png", IsManagedTemp: true)
+    };
+    ShelfStorageService.Save(shelfItems, tempDir);
+    var loadedShelf = ShelfStorageService.Load(tempDir);
+    Assert(
+        loadedShelf.Count == 2 &&
+        loadedShelf[0].FullPath.EndsWith("report.pdf", StringComparison.OrdinalIgnoreCase) &&
+        !loadedShelf[0].IsManagedTemp &&
+        loadedShelf[1].IsManagedTemp,
+        "ShelfStorageService round-trips ShelfStoredItem list");
+
+    File.WriteAllText(Path.Combine(tempDir, "shelf.json"), "{ invalid json");
+    Assert(ShelfStorageService.Load(tempDir).Count == 0, "ShelfStorageService falls back to empty list on corrupt JSON");
+
+    Assert(
+        ShelfStorageService.FormatBytes(512) == "512 B" &&
+        ShelfStorageService.FormatBytes(1536) == "1.5 KB" &&
+        ShelfStorageService.FormatBytes(2 * 1024 * 1024) == "2 MB",
+        "ShelfStorageService.FormatBytes formats B, KB, and MB cleanly");
+
+    // 7. Service lifecycle sanity (FullscreenService, LockKeyService)
     using (var fs = new FullscreenService())
     {
         Assert(!fs.IsFullscreen, "FullscreenService starts with IsFullscreen = false");
@@ -116,6 +140,61 @@ try
     {
         Assert(true, "LockKeyService constructs and disposes cleanly");
     }
+
+    // 8. SpeedTestService math & formatting
+    Assert(
+        Math.Abs(SpeedTestService.BytesToMbps(12_500_000, 1.0) - 100.0) < 0.001 &&
+        SpeedTestService.BytesToMbps(0, 1.0) == 0 &&
+        SpeedTestService.BytesToMbps(1000, 0) == 0,
+        "SpeedTestService.BytesToMbps converts bytes/sec to Mbps and guards invalid inputs");
+
+    Assert(
+        SpeedTestService.FormatPingMs(8.42) == "8.4" &&
+        SpeedTestService.FormatPingMs(24.7) == "25" &&
+        SpeedTestService.FormatSpeedMbps(42.38) == "42.4" &&
+        SpeedTestService.FormatSpeedMbps(154.9) == "155",
+        "SpeedTestService formatting helpers format ping and Mbps cleanly");
+
+    // 9. Notes stats helper
+    Assert(
+        MainWindow.CountNoteStats("") == (0, 0) &&
+        MainWindow.CountNoteStats("hello") == (5, 1) &&
+        MainWindow.CountNoteStats("a\nb\nc") == (5, 3),
+        "MainWindow.CountNoteStats counts characters and lines accurately");
+
+    // 10. MarkdownService parsing, checklist toggle, and smart Enter
+    var mdSample = "# Title\n- [ ] first task\n- [x] done\n> quote\n```cs\nvar x = 1;\n```\n1. item";
+    var blocks = MarkdownService.ParseBlocks(mdSample);
+    Assert(
+        blocks.Count == 6 &&
+        blocks[0] is MarkdownHeading { Level: 1, Text: "Title" } &&
+        blocks[1] is MarkdownChecklistItem { LineIndex: 1, IsChecked: false, Text: "first task" } &&
+        blocks[2] is MarkdownChecklistItem { LineIndex: 2, IsChecked: true, Text: "done" } &&
+        blocks[3] is MarkdownQuote { Text: "quote" } &&
+        blocks[4] is MarkdownCodeBlock { Language: "cs", Code: "var x = 1;" } &&
+        blocks[5] is MarkdownNumberedItem { Number: 1, Text: "item" },
+        "MarkdownService.ParseBlocks parses headings, checklists, quotes, code blocks, and lists");
+
+    var inlines = MarkdownService.ParseInlines("Hello **bold** *italic* `code` [site](https://example.com)");
+    Assert(
+        inlines.Any(i => i.Kind == MarkdownInlineKind.Bold && i.Text == "bold") &&
+        inlines.Any(i => i.Kind == MarkdownInlineKind.Italic && i.Text == "italic") &&
+        inlines.Any(i => i.Kind == MarkdownInlineKind.Code && i.Text == "code") &&
+        inlines.Any(i => i.Kind == MarkdownInlineKind.Link && i.Text == "site" && i.Url == "https://example.com"),
+        "MarkdownService.ParseInlines parses bold, italic, code, and links");
+
+    string toggled = MarkdownService.ToggleChecklistLine("- [ ] task one\n- [x] task two", 0);
+    Assert(toggled == "- [x] task one\n- [x] task two", "MarkdownService.ToggleChecklistLine toggles checklist state on target line");
+
+    var smartEnter = MarkdownService.TryHandleSmartEnter("- [ ] buy milk", 14);
+    Assert(
+        smartEnter is { } se && se.NewText == "- [ ] buy milk\n- [ ] " && se.NewCaretIndex == se.NewText.Length,
+        "MarkdownService.TryHandleSmartEnter continues checklist items on Enter");
+
+    var smartExit = MarkdownService.TryHandleSmartEnter("- [ ] ", 6);
+    Assert(
+        smartExit is { } sx && sx.NewText == string.Empty && sx.NewCaretIndex == 0,
+        "MarkdownService.TryHandleSmartEnter exits empty list item on Enter");
 }
 finally
 {

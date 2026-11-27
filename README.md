@@ -2,7 +2,7 @@
 
 FreeIsland is a minimal Dynamic Island-style utility for Windows 10 and Windows 11.
 
-![FreeIsland](https://img.shields.io/badge/FreeIsland-v1.0.0-202020)
+![FreeIsland](https://img.shields.io/badge/FreeIsland-v1.1.0-202020)
 ![Platform](https://img.shields.io/badge/platform-Windows-0078D4)
 ![Framework](https://img.shields.io/badge/.NET-8-512BD4)
 
@@ -12,7 +12,7 @@ Download the latest Windows x64 executable from the [Releases](../../releases) p
 
 No installer is required:
 
-1. Download `FreeIsland-v1.0.0-windows-x64.zip`.
+1. Download `FreeIsland-v1.1.0-windows-x64.zip`.
 2. Extract the ZIP file.
 3. Run `FreeIsland.exe`.
 
@@ -81,7 +81,7 @@ dotnet publish FreeIsland.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true `
   -p:IncludeNativeLibrariesForSelfExtract=true `
   -p:EnableCompressionInSingleFile=true `
-  -o release-v1.0.0
+  -o release-v1.1.0
 ```
 
 ## License

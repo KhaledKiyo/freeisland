@@ -17,7 +17,18 @@ using Point = System.Windows.Point;
 
 namespace FreeIsland;
 
-public sealed record ShelfFileItem(string FileName, string FullPath);
+public sealed record ShelfFileItem(
+    string FileName,
+    string FullPath,
+    string Subtitle,
+    ImageSource? Thumbnail,
+    bool IsDirectory,
+    bool Exists,
+    long SizeBytes,
+    bool IsManagedTemp = false)
+{
+    public string TooltipText => $"{FileName}\n{Subtitle}\n{FullPath}";
+}
 public sealed record ClipItem(string Preview, string FullText, bool IsPinned = false);
 
     internal enum OsdIconKind
@@ -171,6 +182,7 @@ public partial class MainWindow : Window
         LoadSavedClips();
         LoadNotes();
         LoadPinnedApps();
+        LoadShelfItems();
         _audioService.Initialize();
         _brightnessService.Initialize(new WindowInteropHelper(this).Handle);
         _clipboardService.Initialize(this);
@@ -387,9 +399,9 @@ public partial class MainWindow : Window
             {
                 RefreshSystemControls();
             }
-            if (_currentTabIndex == 3)
+            if (_currentTabIndex == 3 && !_notesPreviewMode)
             {
-                Dispatcher.BeginInvoke(DispatcherPriority.Input, FocusNotesBox);
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, () => FocusTextInput(NotesTextBox, moveCaretToEnd: true));
             }
         }
         else
@@ -433,10 +445,10 @@ public partial class MainWindow : Window
     private static (double Width, double Height) GetTabSize(int index) => index switch
     {
         0 => (420, 176), // Media
-        1 => (424, 196), // Shelf
+        1 => (446, 248), // Shelf
         2 => (424, 300), // Clips
-        3 => (432, 225), // Notes
-        4 => (445, 215), // Apps
+        3 => (432, 275), // Notes
+        4 => (400, 215), // Apps
         5 => (420, 182), // System
         6 => (424, 186), // Speed
         _ => (420, 182)
@@ -466,9 +478,9 @@ public partial class MainWindow : Window
         {
             RefreshSystemControls();
         }
-        if (index == 3 && _isExpanded)
+        if (index == 3 && _isExpanded && !_notesPreviewMode)
         {
-            Dispatcher.BeginInvoke(DispatcherPriority.Input, FocusNotesBox);
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () => FocusTextInput(NotesTextBox, moveCaretToEnd: true));
         }
         else if (index != 3 && IsLoaded)
         {

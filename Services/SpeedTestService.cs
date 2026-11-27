@@ -262,6 +262,12 @@ public sealed class SpeedTestService : IDisposable
         return (bytes * 8.0) / (elapsedSeconds * 1_000_000.0);
     }
 
+    public static string FormatPingMs(double pingMs) =>
+        pingMs < 10 ? $"{pingMs:F1}" : $"{pingMs:F0}";
+
+    public static string FormatSpeedMbps(double mbps) =>
+        mbps >= 100 ? $"{mbps:F0}" : $"{mbps:F1}";
+
     private static string ShortErrorMessage(Exception ex)
     {
         var msg = ex is HttpRequestException hre ? hre.Message : ex.Message;
