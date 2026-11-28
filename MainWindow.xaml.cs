@@ -448,7 +448,7 @@ public partial class MainWindow : Window
         1 => (446, 248), // Shelf
         2 => (424, 300), // Clips
         3 => (432, 275), // Notes
-        4 => (400, 215), // Apps
+        4 => (446, 217), // Apps
         5 => (420, 182), // System
         6 => (424, 186), // Speed
         _ => (420, 182)
