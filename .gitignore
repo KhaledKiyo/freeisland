@@ -1,8 +1,17 @@
-/.vs/
-/bin/
-/obj/
-**/bin/
-**/obj/
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+.vscode/
 *.user
 *.suo
 *.userprefs
+
+# Build output (any project, including FreeIsland.Tests)
+bin/
+obj/
+TestResults/
+
+# Local publish output and release archives
+release-*/
+publish/
+FreeIsland-v*-windows-x64.zip

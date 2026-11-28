@@ -1,185 +1,154 @@
-# FreeIsland — Agent Handoff & Architecture Guide
+# FreeIsland: Developer & Agent Handoff
 
-**FreeIsland** is a lightweight, minimal `#202020` Dynamic Island / Notch utility for Windows 10/11 built with **C# (.NET 8)** and **WPF** (plus `System.Windows.Forms.NotifyIcon` for the system tray), with **zero external NuGet packages**.
+> Read this before editing. It is the map of the codebase and the list of rules that are easy to break by accident.
+> For what the app does from a user's point of view, see [README.md](README.md).
 
-Current version: **v1.1.0**
+**Current version:** 1.1.0  **Stack:** C# / .NET 8, WPF (WinForms only for tray + screen info), **zero NuGet packages**  **Target:** `net8.0-windows10.0.19041.0`, Windows x64
 
----
-
-## 1. Build, Run & Test
-
-- **Target Framework:** `net8.0-windows10.0.19041.0`
-- **Build:**
-  ```powershell
-  dotnet build
-  ```
-- **Run:**
-  ```powershell
-  dotnet run
-  ```
-- **Run Tests (20 tests, 0 NuGet dependencies):**
-  ```powershell
-  dotnet run --project FreeIsland.Tests
-  ```
-- **Rebuild while already running** — `FreeIsland.exe` locks on disk while running, so stop it first:
-  ```powershell
-  Stop-Process -Name FreeIsland -ErrorAction SilentlyContinue
-  Start-Sleep -Milliseconds 500
-  dotnet build FreeIsland.csproj --no-restore
-  if ($LASTEXITCODE -eq 0) { dotnet run --project FreeIsland.Tests/FreeIsland.Tests.csproj --no-restore }
-  Start-Process -FilePath "bin\Debug\net8.0-windows10.0.19041.0\FreeIsland.exe" -WorkingDirectory (Get-Location)
-  ```
-
-> **Important `.csproj` detail:** Both `<UseWPF>true</UseWPF>` and `<UseWindowsForms>true</UseWindowsForms>` are enabled (WinForms is only used for the tray icon, `Screen.AllScreens`, and `SystemInformation.PowerStatus`). `FreeIsland.csproj` explicitly removes `System.Windows.Forms` and `System.Drawing` from global `ImplicitUsings` to prevent `CS0104` ambiguities with WPF types, and excludes `FreeIsland.Tests/**` from default item globbing.
+FreeIsland is a minimal `#202020` Dynamic Island / notch utility. A fixed-size transparent window hosts one animated border (`IslandBorder`) that morphs between a compact pill, an expanded panel with tabs, a fullscreen mini-notch, and a short OSD popup.
 
 ---
 
-## 2. Project Structure
+## 1. Build, run, test
 
-| File | Responsibility |
-| :--- | :--- |
-| `FreeIsland.csproj` | `.NET 8` Windows 10+ SDK project; removes WinForms/Drawing implicit usings; excludes `FreeIsland.Tests/**`. |
-| `App.xaml / App.xaml.cs` | `ShutdownMode="OnExplicitShutdown"`, global dark styles (`MinimalIconButton`, `PrimaryActionButton`, `SubtlePillButton`, `MinimalTabButton`, `MinimalSlider`, `DarkContextMenuStyle`, `DarkMenuItemStyle`, `DarkMenuSeparatorStyle`, dark `ToolTip` override, 4px dark `ScrollBar`), and tray lifecycle. |
-| `MainWindow.xaml / MainWindow.xaml.cs` | Transparent window hosting `IslandBorder` (Width/Height animated at 120 fps), 7 tabs (Media, Shelf, Clips, Notes, Apps, System, Speed/Settings), multi-monitor positioning, `ShelfFileItem` record with `TooltipText` computed property, and dynamic color theming. |
-| `MainWindow.Media.cs` | Live SMTC media controller, sine-wave progress rendering, click-to-seek, 3-bar equalizer, and rounded album art (`RectangleGeometry` clip). |
-| `MainWindow.Shelf.cs` | File Drop Shelf: drag-in/drag-out, persistence, shell icon extraction, image thumbnails, `RemoveMissingShelfItems_Click`, dark rich tooltips. |
-| `MainWindow.Clips.cs` | Persistent & pinned clipboard history (`ClipStorageService`), live `CollectionViewSource` search/filter, one-click copy, context menu (Copy, Pin/Unpin, Remove, Clear All incl. pinned), 15-item cap. |
-| `MainWindow.Notes.cs` | Markdown editor/preview, `Edit`/`Preview` toggle, formatting toolbar (H/B/I/code/bullet/checklist), `Ctrl+B`/`Ctrl+I`/`Ctrl+K` shortcuts, smart Enter, interactive checklist toggling, Copy button, char/line stats, auto-save. |
-| `MainWindow.Apps.cs` | Pinned app launcher (shell icons via `SHGetFileInfo`/`ExtractIconEx`), drag `.exe`/`.lnk` onto the island or use `+ Pin`, persist to `apps.json`. |
-| `MainWindow.Osd.cs` | System controls, focus timer presets (5m/15m/25m/45m), live compact OSD with vector icons + progress bar, fullscreen mini-notch transitions. |
-| `MainWindow.Speed.cs` | Speed test UI, delegates to `SpeedTestService`, uses `SpeedTestService.FormatPingMs` / `FormatSpeedMbps` helpers. |
-| `ColorPickerWindow.cs` | Full-virtual-screen eyedropper overlay (`GetDC` / `GetPixel` + `GetCursorPos`) with a live floating `#RRGGBB` preview pill. |
-| `Services/MarkdownService.cs` | Zero-dependency markdown block+inline parser. Blocks: headings (H1–H3), fenced code blocks (with language tag), blockquotes, horizontal rules, checklists (`- [ ]` / `- [x]`), bullet lists, numbered lists, paragraphs. Inlines: bold, italic, strikethrough, inline code, links (auto-detected URLs too). Also provides `ToggleChecklistLine(markdown, lineIndex)` and `TryHandleSmartEnter(text, caretIndex)` for smart list continuation. All compiled via `[GeneratedRegex]`. |
-| `Services/MarkdownRenderer.cs` | Converts `MarkdownService` block/inline trees into a WPF `FlowDocument` for `FlowDocumentScrollViewer`. Styled: headings (3 sizes, SemiBold, white), code blocks (`#131313` bg, monospace, `#D8D8D8`), inline code (yellow `#F0C674`, monospace, `#2A2A2A` bg), blockquotes (left `#4E4E4E` border, italic), bullet/numbered/checklist items, clickable `Hyperlink`s, interactive `CheckBox` controls. All brushes are frozen. |
-| `Services/MediaService.cs` | WinRT `GlobalSystemMediaTransportControlsSessionManager` wrapper: metadata, album art, dominant color extraction, timeline position/duration, `SeekAsync`. |
-| `Services/AudioService.cs` | Win32 Core Audio COM interop (`MMDeviceEnumerator`, `IAudioEndpointVolume`, `IAudioEndpointVolumeCallback`) for bidirectional master volume and mute. |
-| `Services/BrightnessService.cs` | WMI (`root\wmi`) for internal displays; `dxva2.dll` DDC/CI for external monitors; 450 ms polling for external changes. Use `Type.InvokeMember` not C# `dynamic` (see constraints below). |
-| `Services/ClipboardService.cs` | Win32 `AddClipboardFormatListener` (`WM_CLIPBOARDUPDATE = 0x031D`) hook via `HwndSource` — no polling. |
-| `Services/ClipStorageService.cs` | Persists clipboard history + pinned state to `%LocalAppData%\FreeIsland\clips.json`. |
-| `Services/NotesService.cs` | Persists Quick Notes markdown to `%LocalAppData%\FreeIsland\notes.txt`. |
-| `Services/ShelfStorageService.cs` | Persists shelf items (`ShelfStoredItem`) to `%LocalAppData%\FreeIsland\shelf.json`; saves clipboard images to `%LocalAppData%\FreeIsland\ShelfDrops\`; `CleanupManagedFile`; `FormatBytes`. |
-| `Services/AppShortcutService.cs` | Persists pinned apps to `%LocalAppData%\FreeIsland\apps.json`. |
-| `Services/SettingsService.cs` | Loads/saves `AppSettings` to `%LocalAppData%\FreeIsland\settings.json`. |
-| `Services/SpeedTestService.cs` | Cloudflare speed test (`speed.cloudflare.com`): ping (4-sample median), download (2 parallel streams, 5.5 s time-box), upload (2 parallel streams, 5 s time-box). Static helpers: `BytesToMbps`, `FormatPingMs`, `FormatSpeedMbps`. |
-| `Services/FullscreenService.cs` | Polls `GetForegroundWindow` + `GetWindowRect` vs `MonitorFromWindow` / `GetMonitorInfo` every 450 ms. |
-| `Services/LockKeyService.cs` | Polls `GetKeyState` for `VK_CAPITAL` and `VK_NUMLOCK` every 150 ms. |
-| `Services/HotkeyService.cs` | Registers global `Alt+I` via `RegisterHotKey` / `WM_HOTKEY` via `HwndSource`. |
-| `Services/StartupService.cs` | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\FreeIsland` toggle. |
-| `Services/WindowHelper.cs` | Sets `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`, toggles `WS_EX_NOACTIVATE` via `SetNoActivate` for text-box editing (Notes, Clips search), enforces `HWND_TOPMOST`. |
-| `Services/TrayService.cs` | System tray `NotifyIcon` (Show/Hide, Center at Top, Exit). |
-| `FreeIsland.Tests/Program.cs` | 20-test zero-NuGet console suite covering `SettingsService`, `ClipStorageService`, `NotesService`, `AppShortcutService`, `ShelfStorageService` (round-trip, corrupt JSON, `FormatBytes`), `FullscreenService`, `LockKeyService`, `SpeedTestService` (`BytesToMbps`, `FormatPingMs`, `FormatSpeedMbps`), `MainWindow.CountNoteStats`, and `MarkdownService` (block parsing, inline parsing, checklist toggle, smart Enter exit/continue). |
+| Task | Command |
+| :-- | :-- |
+| Build | `dotnet build` |
+| Run | `dotnet run` |
+| Tests | `dotnet run --project FreeIsland.Tests` |
+| Rebuild while running | `Stop-Process -Name FreeIsland -ErrorAction SilentlyContinue; dotnet build; dotnet run --no-build` (the exe is locked while running) |
+| Release build | see [Release checklist](#8-release-checklist) |
+
+- WPF **only builds on Windows**. There is no CI in this repo yet.
+- **`.csproj` details that matter:**
+  - `UseWPF` and `UseWindowsForms` are both `true`. WinForms is used only for `NotifyIcon`, `Screen.AllScreens`, and `SystemInformation.PowerStatus`.
+  - `System.Windows.Forms` and `System.Drawing` are **removed from implicit usings** to avoid `CS0104` ambiguities with WPF types. Where you need them, use full names or `using` aliases (see the alias block at the top of `MainWindow.Apps.cs`).
+  - `FreeIsland.Tests/**` is excluded from the app project's default globbing (`DefaultItemExcludes`).
+  - The version lives in four properties (`Version`, `AssemblyVersion`, `FileVersion`, `InformationalVersion`).
 
 ---
 
-## 3. Implemented Features
+## 2. Architecture at a glance
 
-### Media tab
-- Detects active SMTC session (Spotify, Chrome/Edge/VLC/Foobar2000 …), shows **rounded album art** (`RectangleGeometry` clip `RadiusX="11"`, `HighQuality` scaling on both compact and expanded views), animated 3-bar equalizer, sine-wave seekable progress bar.
-- **Compact pill gestures:** scroll wheel → ±4% volume; middle-click → play/pause without expanding.
-- **DynamicColor** extracts album dominant accent → applies to progress bar, play button, equalizer bars, cava visualizer, and mini-notch dot.
-
-### Shelf tab
-- Drag files/folders onto the island to stage them; drop out to any app.
-- Items persisted to `shelf.json` and restored on launch.
-- Image thumbnails (decoded at 64 px); shell icons for all other types.
-- **Paste** from clipboard (`Ctrl+V`) stages copied files or screenshots (saved as `ShelfDrops/*.png`).
-- **Drag All** drags every staged file simultaneously.
-- **Remove Missing** cleans up items no longer on disk (context menu).
-- **Rich dark tooltip** on each row: filename (white, medium) / size·type (muted) / full path (dim), dark `#1C1C1C` background, `8 px` corner radius.
-- Status bar: item count + total size.
-
-### Clips tab
-- Last 15 unique copied text snippets, persisted with pinned state.
-- **Live search bar** (`CollectionViewSource` filter, `ClipsSearchBox`) with a clear button and "No matching clips" empty state.
-- Right-click **context menu**: Copy, Pin/Unpin, Remove, Clear All (incl. pinned).
-- Full-text hover **tooltips**.
-- Thin dark `Auto` scrollbar.
-
-### Notes tab
-- **Markdown parser** (`MarkdownService`): H1–H3, fenced code blocks, blockquotes, horizontal rules, checklists, bullet/numbered lists, inline bold/italic/strikethrough/code/links.
-- **Markdown renderer** (`MarkdownRenderer`): `FlowDocument` with styled elements, frozen brushes, `Hyperlink` click-to-open.
-- **Edit / Preview** mode toggle (top-right segmented control).
-- **Toolbar**: H · B · I · `</>` · • · ☑ buttons; `Ctrl+B`, `Ctrl+I`, `Ctrl+K` keyboard shortcuts.
-- **Smart Enter**: auto-continues list/checklist items; Enter on empty item exits list cleanly.
-- **Interactive checklists**: clicking a checkbox in Preview toggles state and saves.
-- Copy button (flashes "Copied" for 1.2 s) + live char/line stat footer.
-- Auto-saved on every keystroke; `NotesTextBox` font is Consolas for monospace editing.
-
-### Apps tab
-- Pinned app launcher; shell icons via `SHGetFileInfo` / `ExtractIconEx`.
-- Drag `.exe` / `.lnk` onto the island; click `+ Pin` for a file picker.
-- Persisted to `apps.json`.
-
-### System tab
-- Master Volume (`IAudioEndpointVolume`) + Mute; Screen Brightness (WMI + DDC/CI); Battery/Power status; Quick Snip; Focus Timer (5m/15m/25m/45m) with OSD flash; Caps Lock / Num Lock badges.
-
-### Speed tab
-- Cloudflare edge speed test: ping (4-sample median), download + upload (2 parallel streams, time-boxed).
-- Live Mbps readout + progress bar; stop mid-test.
-- Formatting: `FormatPingMs` (1 dp if < 10 ms, 0 dp otherwise), `FormatSpeedMbps` (1 dp if < 100 Mbps, 0 dp otherwise).
-
-### Settings (⚙)
-- Compact pill width, opacity, position (Floating/Flush), open on (Hover/Click), collapse delay, DynamicColor, scroll volume, OSD popups, fullscreen auto-hide, multi-monitor picker, compact badges (time/volume/brightness/battery), 12h/24h clock, launch at startup, accent hex, screen color picker eyedropper.
-
-### Global UX
-- **Dark tooltips everywhere**: global `ToolTip` style in `App.xaml` — `#1C1C1C` bg, `#363636` border, `8 px` radius, Placement=Mouse.
-- **Thin 4px dark scrollbars** globally via `App.xaml` `ScrollBar` style — appear only when content overflows (`VerticalScrollBarVisibility="Auto"`), replace the default Windows scrollbar on all lists.
-- **Dark context menus** (`DarkContextMenuStyle` / `DarkMenuItemStyle` / `DarkMenuSeparatorStyle`) defined globally in `App.xaml` and used on Shelf, Clips, and anywhere else menus appear.
+- **One window, many partial classes.** `MainWindow` is split by feature (`MainWindow.Media.cs`, `.Shelf.cs`, `.Clips.cs`, `.Notes.cs`, `.Apps.cs`, `.Speed.cs`, `.Osd.cs`, plus the core `MainWindow.xaml.cs`). All UI for all tabs lives in one very large `MainWindow.xaml` (~94 KB), so search by `x:Name` rather than scrolling.
+- **Tabs** are selected by index through `SelectTab(n)`: `0` Media, `1` Shelf, `2` Clips, `3` Notes, `4` Apps, `5` System (tools), `6` Speed. The ⚙ button is not a tab: it opens the separate `SettingsWindow`. Adding or reordering tabs means updating the `SelectTab` indices, the tab buttons, and the panels together.
+- **Services are static, stateless helpers** (storage) or small disposable classes owning a Win32/WinRT hook (clipboard, hotkey, audio, media, brightness, fullscreen, lock keys). They don't know about WPF controls, with a few interop exceptions noted below.
+- **Storage services take an optional `baseDir`** so tests can point them at a temp folder. Production calls omit it and use `%LocalAppData%\FreeIsland`.
+- **Settings flow:** `AppSettings` (in `Services/SettingsService.cs`) → `SettingsWindow` edits it and calls back `ApplySettings` on `MainWindow` → saved to `settings.json`.
 
 ---
 
-## 4. Data stored locally
+## 3. File map
 
-All data lives under `%LocalAppData%\FreeIsland\`:
-
-| File / Folder | Contents |
-| :------------ | :------- |
-| `settings.json` | `AppSettings` (all settings) |
-| `clips.json` | Clipboard history + pinned state |
-| `notes.txt` | Quick Notes markdown |
-| `apps.json` | Pinned app shortcuts |
-| `shelf.json` | Persisted shelf item paths |
-| `ShelfDrops\` | Temp screenshots / clipboard images staged on the shelf |
-
----
-
-## 5. Test Suite
-
-```
-FreeIsland.Tests/Program.cs — 20 tests, 0 NuGet dependencies
-```
-
-| # | Test |
-|---|------|
-| 1–3 | `SettingsService` defaults, round-trip, corrupt JSON fallback |
-| 4 | `ClipStorageService` round-trip (pinned + unpinned) |
-| 5–6 | `NotesService` missing file + round-trip |
-| 7 | `AppShortcutService` round-trip |
-| 8–10 | `ShelfStorageService` round-trip, corrupt JSON fallback, `FormatBytes` |
-| 11 | `FullscreenService` initial state |
-| 12 | `LockKeyService` construct/dispose |
-| 13–14 | `SpeedTestService.BytesToMbps`, `FormatPingMs`/`FormatSpeedMbps` |
-| 15 | `MainWindow.CountNoteStats` (chars, lines) |
-| 16 | `MarkdownService.ParseBlocks` (all 6 block types) |
-| 17 | `MarkdownService.ParseInlines` (bold, italic, code, link) |
-| 18 | `MarkdownService.ToggleChecklistLine` |
-| 19 | `MarkdownService.TryHandleSmartEnter` — continue checklist |
-| 20 | `MarkdownService.TryHandleSmartEnter` — exit empty list item |
+| Path | Responsibility |
+| :-- | :-- |
+| `FreeIsland.csproj` | Project config (see §1). |
+| `App.xaml` / `.cs` | `ShutdownMode="OnExplicitShutdown"`, global dark styles (`MinimalIconButton`, `PrimaryActionButton`, `SubtlePillButton`, `MinimalTabButton`, `MinimalSlider`, `DarkMenuItemStyle`, …), tray lifecycle. |
+| `MainWindow.xaml` / `.xaml.cs` | Fixed-bounds transparent window; `IslandBorder` animation; tab selection; multi-monitor positioning; dynamic colour theming; hover/collapse timing; settings-window launch; colour-picker launch; defines `ClipItem`. |
+| `MainWindow.Media.cs` | SMTC controller UI, sine-wave progress, click-to-seek, 3-bar equalizer. |
+| `MainWindow.Shelf.cs` | Shelf: drag in/out, thumbnails and file details, reveal/open/copy/copy-path, `Ctrl+V` paste (files or image), remove-missing, clear, persistence. |
+| `MainWindow.Clips.cs` | Clipboard history list, search filter (`ICollectionView`), pin/unpin, one-click copy, **15-item cap** (`SortAndTrimClips`), *Clear* (keeps pinned) vs *Clear All*. |
+| `MainWindow.Notes.cs` | Notes editor + Markdown preview toggle, `Ctrl+B/I/K`, toolbar buttons (wrap/prefix), smart Enter in lists, stats; temporarily clears `WS_EX_NOACTIVATE` while editing. |
+| `MainWindow.Apps.cs` | Pinned apps: `.exe`/`.lnk` pin via dialog or drop, icon extraction (incl. resolving `.lnk` targets through `IShellLinkW` COM interop), click-to-launch, drag-to-reorder, unpin. |
+| `MainWindow.Speed.cs` | Speed tab UI: run/stop, progress bar, result text. |
+| `MainWindow.Osd.cs` | System tab (volume, brightness, battery, Quick Snip, focus timer), compact OSD popups, fullscreen mini-notch transitions. |
+| `SettingsWindow.xaml` / `.cs` | Settings UI; all options are button toggles/cyclers that write straight into `AppSettings`. |
+| `ColorPickerWindow.cs` | Full-virtual-screen eyedropper overlay (`GetDC`/`GetPixel` + `GetCursorPos`) with a live `#RRGGBB` pill. |
+| `Services/MediaService.cs` | WinRT `GlobalSystemMediaTransportControlsSessionManager` wrapper: metadata, album art, dominant colour (`ExtractDominantColor`), timeline, `SeekAsync`. |
+| `Services/AudioService.cs` | Core Audio COM interop (`IAudioEndpointVolume` + callback) for master volume/mute, both directions. |
+| `Services/BrightnessService.cs` | WMI brightness (`Type.InvokeMember`, 450 ms external-change polling) with `dxva2.dll` DDC/CI fallback. |
+| `Services/ClipboardService.cs` | `AddClipboardFormatListener` / `WM_CLIPBOARDUPDATE` via `HwndSource` (no polling). **Text only.** |
+| `Services/FullscreenService.cs` | 450 ms poll: foreground window rect vs. monitor rect. |
+| `Services/LockKeyService.cs` | 150 ms poll of Caps/Num Lock state (no global keyboard hook). |
+| `Services/HotkeyService.cs` | Global `Alt+I` via `RegisterHotKey`. |
+| `Services/StartupService.cs` | `HKCU\...\Run\FreeIsland` toggle. |
+| `Services/SettingsService.cs` | `AppSettings` model + JSON load/save. |
+| `Services/ClipStorageService.cs` | `clips.json`. |
+| `Services/NotesService.cs` | `notes.txt`. |
+| `Services/ShelfStorageService.cs` | `shelf.json`, `ShelfDrops\` PNGs, `FormatBytes`. |
+| `Services/AppShortcutService.cs` | `apps.json`. |
+| `Services/MarkdownService.cs` | Pure-logic Markdown block/inline parser, checklist toggling, smart-Enter logic. |
+| `Services/MarkdownRenderer.cs` | Turns parsed blocks into a WPF `FlowDocument` for the Notes preview. |
+| `Services/SpeedTestService.cs` | Cloudflare ping/download/upload test with progress reporting and cancellation. |
+| `Services/TrayService.cs` | `NotifyIcon` + menu (Show/Hide, Center at Top, Exit). |
+| `Services/WindowHelper.cs` | `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`, `SetNoActivate`, `HWND_TOPMOST`. |
+| `FreeIsland.Tests/Program.cs` | Console test suite (see §6). |
 
 ---
 
-## 6. Design & Technical Constraints (Read Before Editing)
+## 4. Persistent data
 
-- **Visual Style:** Keep the minimal `#202020` charcoal palette, crisp vector `Path` icons (no emojis), `Segoe UI Variable Text` for UI text, `Consolas` for code/editor areas, and `Typography.NumeralAlignment="Tabular"` for numbers.
-- **No `DropShadowEffect`:** Do not add WPF `DropShadowEffect` to `IslandBorder` — on `AllowsTransparency="True"` windows it creates a muddy/clipped halo.
-- **No `SetWindowRgn` / Acrylic on `AllowsTransparency="True"`:** Breaks WPF layered-window rendering.
-- **Window Sizing:** `MainWindow` stays fixed at `468 × 320` with `Background="Transparent"` while `IslandBorder` animates `Width` and `Height` at 120 fps.
-- **Rounded image clips:** Use `Border.Clip` with `RectangleGeometry` (`RadiusX`, `RadiusY`) — not `ClipToBounds="True"` which only clips to the rectangular bounding box. See `CompactArtBorder`, `ExpandedAlbumArt`, and shelf item thumbnails.
-- **WMI COM Interop:** Do not use C# `dynamic` with `WbemScripting.SWbemLocator` in .NET 8 — use `Type.InvokeMember` as in `BrightnessService.cs`.
-- **Focus Behavior:** `WS_EX_NOACTIVATE` is set by default; only text-box editing (`NotesTextBox`, `ClipsSearchBox`) temporarily clears it via `WindowHelper.SetNoActivate(this, false)` and restores it on `LostFocus`.
-- **Button click vs drag on shelf rows:** `ShelfItem_PreviewMouseMove` (tunneling) uses `IsInsideButton` to walk the visual tree and bail early if the mouse is over a child `Button`, preventing accidental drag-start when clicking Copy or Remove.
-- **PowerShell shell:** The dev shell is PowerShell 5.1. `&&` does not work — chain dependent steps with `; if ($?) { ... }` or `; if ($LASTEXITCODE -eq 0) { ... }`. `rg` (ripgrep) is not installed; use `Select-String`.
-- **`dotnet build` file-lock:** `FreeIsland.exe` locks its own binary while running. Always `Stop-Process -Name FreeIsland -ErrorAction SilentlyContinue` before rebuilding.
-- **No external NuGet packages** — the entire app and test suite are self-contained. Markdown parsing and rendering are hand-rolled using `[GeneratedRegex]` compiled patterns and WPF `FlowDocument` APIs.
-- **`CollectionViewSource` binding:** `ClipsItemsControl` uses `ClipsItemsControl.ItemsSource` bound to `_clipsView` (a `CollectionViewSource.GetDefaultView` over `_clipHistory`). The `_clipsView.Filter` delegate is set in `LoadSavedClips`; call `_clipsView.Refresh()` after updating the filter predicate.
-- **`MarkdownRenderer` brushes:** All `SolidColorBrush` objects are created and immediately `.Freeze()`d (via the private `BrushFrom` helper) so they can safely be shared across UI thread renders without allocation overhead.
+All under `%LocalAppData%\FreeIsland\`:
+
+| File | Owner | Notes |
+| :-- | :-- | :-- |
+| `settings.json` | `SettingsService` | Falls back to defaults if missing or corrupt. |
+| `clips.json` | `ClipStorageService` | Plain text; max 15 entries; pinned entries survive *Clear*. |
+| `notes.txt` | `NotesService` | Saved on every text change. |
+| `shelf.json` | `ShelfStorageService` | List of `ShelfStoredItem(FullPath, IsManagedTemp)`. |
+| `ShelfDrops\` | `ShelfStorageService` | `clip_yyyyMMdd_HHmmss_fff.png` from pasted clipboard images. `IsManagedTemp` items are deleted via `CleanupManagedFile` when removed. |
+| `apps.json` | `AppShortcutService` | List of `PinnedAppItem(Name, ExecutablePath)`. |
+
+`AppSettings` fields: `FloatingTop`, `CompactWidth` (216), `Opacity`, `ExpandOnHover`, `DynamicColor`, `AutoHideFullscreen`, `MonitorDeviceName`, `AccentHex`, `BadgeTime`, `BadgeVolume`, `BadgeBrightness`, `BadgeBattery`, `ScrollVolume`, `ShowOsdPopups`, `CollapseDelayMs` (320), `Use24HourClock`. When adding a setting: add the property with a sensible default, wire it in `SettingsWindow` (the UI **and** `ResetSettingsBtn_Click`), apply it in `MainWindow.ApplySettings`, and add a test if it's more than a toggle.
+
+Every storage service swallows I/O and JSON errors (returns defaults / ignores write failures) by design: the app should never crash over a bad file. Don't "fix" this without deciding how errors should surface.
+
+---
+
+## 5. Design & technical constraints (read before editing)
+
+- **Visual style:** minimal `#202020` charcoal, crisp vector `Path` icons (no emoji icons), `Segoe UI Variable Text`, `Typography.NumeralAlignment="Tabular"` for numbers.
+- **No `DropShadowEffect`** on `IslandBorder`. On `AllowsTransparency="True"` windows it produces a muddy, clipped halo.
+- **No `SetWindowRgn` and no Acrylic/blur-behind.** `SetWindowRgn` breaks WPF layered-window rendering; `DwmEnableBlurBehindWindow` doesn't blur here on Windows 10/11.
+- **Window sizing:** `MainWindow` stays fixed at `376 × 172` with `Background="Transparent"` (clicks outside `IslandBorder` pass through). Only `IslandBorder`'s `Width`/`Height` animate (120 fps), to avoid `UpdateLayeredWindow` resize lag. Never resize the window itself to animate.
+- **WMI:** don't use C# `dynamic` with `WbemScripting.SWbemLocator` on .NET 8. Its COM-interop call-site cache throws `0x80004005` on repeated calls. Use `Type.InvokeMember` as in `BrightnessService`.
+- **Focus behaviour:** `WS_EX_NOACTIVATE` is on by default so clicking the island never steals focus. Only text inputs (`NotesTextBox`, `ClipsSearchBox`) clear it temporarily via `FocusTextInput` and restore it in `RestoreNoActivateOnLostFocus`. Any new text input must follow the same pattern.
+- **Collapse logic:** the island auto-collapses on a timer. Anything that opens a modal (file dialog) or starts a drag must set the corresponding flag (`_isDialogOpen`, `_isDraggingOver`, `_isDraggingApp`, …) and stop `_collapseTimer`, or the island will vanish mid-operation. See `AddAppBtn_Click` and `AppItem_MouseMove` for the pattern.
+- **No NuGet packages.** Keep it that way unless there's a strong reason; it keeps the single-file publish small and the supply chain empty.
+- **Name clashes:** with WPF + WinForms both on, files that touch drag/drop, dialogs, or `Point`/`Clipboard` types need explicit aliases or fully-qualified names.
+
+---
+
+## 6. Testing
+
+`FreeIsland.Tests` is a plain console app referencing the main project. It uses a tiny `Assert(bool, string name)` helper and prints `[PASS]`/`[FAIL]`, then a summary.
+
+**Covered:** `SettingsService` (defaults, round-trip, corrupt JSON), `NotesService`, `ClipStorageService`, `AppShortcutService`, `ShelfStorageService` (incl. corrupt JSON, `FormatBytes`), `FullscreenService` and `LockKeyService` (construct/dispose), `MarkdownService` (blocks, inlines, checklist toggle, smart Enter).
+
+**Not covered:** all UI/XAML, the animation/state machine in `MainWindow`, `SpeedTestService` (needs network), `MediaService`, `AudioService`, `BrightnessService`, `HotkeyService`, `StartupService`, `MarkdownRenderer`. Manual smoke test before release: expand/collapse, each tab, `Alt+I`, drag a file in and out, copy text and see it in Clips, type in Notes and toggle preview, pin and launch an app, run a speed test, fullscreen a video and confirm the mini-notch.
+
+When adding logic, prefer putting it in `Services/` as pure functions (like `MarkdownService`) so it can be checked in `Program.cs` without any UI.
+
+---
+
+## 7. Known issues, gaps & ideas
+
+Things a reviewer would notice, so nobody has to rediscover them:
+
+- **Stale version strings:** `SpeedTestService` sends the User-Agent `FreeIsland/1.0` even though the app is 1.1.0. Consider reading the assembly version.
+- **Version is repeated by hand** in `.csproj`, the README badge/download name/publish folder, and release notes. A single source of truth would remove drift.
+- **Silent failures:** the global hotkey (`RegisterHotKey`) fails silently if `Alt+I` is taken, and all storage `catch` blocks are empty. There is no logging.
+- **Clipboard history is text-only and unencrypted**, and `notes.txt` is plain text.
+- **Hard-coded values:** 15-clip cap, `Alt+I` hotkey, tab order, Cloudflare speed-test URLs, accent swatches.
+- **Single huge XAML file** (`MainWindow.xaml`). Splitting tabs into `UserControl`s would help but touches the focus/collapse logic, so do it carefully.
+- **No CI and no installer/auto-update.** Distribution is a manually built single-file zip.
+- **Unsigned executable:** users may see a SmartScreen prompt.
+- **Housekeeping:** build output (`bin/`, `obj/`) must never be committed. The old `.gitignore` only covered the root, so `FreeIsland.Tests/bin` and `obj` leaked into archives; the new rules (`bin/`, `obj/`) cover nested projects. If those folders are already tracked, run `git rm -r --cached FreeIsland.Tests/bin FreeIsland.Tests/obj`.
+
+---
+
+## 8. Release checklist
+
+1. Bump the version in `FreeIsland.csproj` (all four properties).
+2. Update `CHANGELOG.md`, add `RELEASE_NOTES_vX.Y.Z.md`, and update the version badge and download filename in `README.md`.
+3. `dotnet run --project FreeIsland.Tests`: everything `[PASS]`.
+4. Manual smoke test (see §6).
+5. Publish:
+   ```powershell
+   dotnet publish FreeIsland.csproj -c Release -r win-x64 --self-contained true `
+     -p:PublishSingleFile=true `
+     -p:IncludeNativeLibrariesForSelfExtract=true `
+     -p:EnableCompressionInSingleFile=true `
+     -o release-vX.Y.Z
+   ```
+6. Zip as `FreeIsland-vX.Y.Z-windows-x64.zip`, tag `vX.Y.Z`, create the GitHub release with the matching release notes.
