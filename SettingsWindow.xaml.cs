@@ -49,7 +49,7 @@ public partial class SettingsWindow : Window
         WidthValueText.Text = $"{(int)_settings.CompactWidth}";
 
         OpacitySlider.Value = Math.Round(_settings.Opacity * 100);
-        OpacityValueText.Text = $"{(int)Math.Round(_settings.Opacity * 100)}%";
+        OpacityValueText.Text = $"{(int)Math.Round((1.0 - _settings.Opacity) * 100)}%";
 
         ToggleFloatingBtn.Content = _settings.FloatingTop ? "Position: Floating" : "Position: Flush";
         ToggleDynamicColorBtn.Content = _settings.DynamicColor ? "Dynamic: On" : "Dynamic: Off";
@@ -105,7 +105,7 @@ public partial class SettingsWindow : Window
     {
         if (_updatingUi || !IsLoaded) return;
         _settings.Opacity = Math.Clamp(e.NewValue / 100.0, 0.75, 1.0);
-        OpacityValueText.Text = $"{(int)Math.Round(_settings.Opacity * 100)}%";
+        OpacityValueText.Text = $"{(int)Math.Round((1.0 - _settings.Opacity) * 100)}%";
         _onSettingsChanged();
         SettingsService.Save(_settings);
     }

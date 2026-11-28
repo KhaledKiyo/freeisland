@@ -69,14 +69,14 @@
                                    TextAlignment="Right"/>
                     </Grid>
 
-                    <!-- Opacity -->
+                    <!-- Transparency -->
                     <Grid Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="105"/>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="42"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Opacity" Foreground="#D4D4D4" FontSize="12" VerticalAlignment="Center"/>
+                        <TextBlock Text="Transparency" Foreground="#D4D4D4" FontSize="12" VerticalAlignment="Center"/>
                         <Slider x:Name="OpacitySlider"
                                 Grid.Column="1"
                                 Style="{StaticResource MinimalSlider}"

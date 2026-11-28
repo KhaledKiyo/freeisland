@@ -413,7 +413,8 @@ public partial class MainWindow
             IslandBorder.CornerRadius = new CornerRadius(0, 0, 8, 8);
             AnimateDouble(IslandBorder, WidthProperty, FullscreenNotchWidth, duration, ease);
             AnimateDouble(IslandBorder, HeightProperty, FullscreenNotchHeight, duration, ease);
-            AnimateDouble(IslandBorder, OpacityProperty, 0.78, duration, ease);
+            IslandBorder.BeginAnimation(OpacityProperty, null);
+            IslandBorder.Opacity = 1.0;
             AnimateDouble(this, TopProperty, _monitorBaseTop, duration, ease);
         }
         else
@@ -423,7 +424,8 @@ public partial class MainWindow
             IslandBorder.CornerRadius = new CornerRadius(17);
             AnimateDouble(IslandBorder, WidthProperty, _settings.CompactWidth, duration, ease);
             AnimateDouble(IslandBorder, HeightProperty, CompactHeight, duration, ease);
-            AnimateDouble(IslandBorder, OpacityProperty, _settings.Opacity, duration, ease);
+            IslandBorder.BeginAnimation(OpacityProperty, null);
+            IslandBorder.Opacity = 1.0;
             AnimateDouble(this, TopProperty, _monitorBaseTop + (_settings.FloatingTop ? 6 : 0), duration, ease);
         }
     }

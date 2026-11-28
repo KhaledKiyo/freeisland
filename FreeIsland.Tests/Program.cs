@@ -26,7 +26,12 @@ try
 {
     // 1. SettingsService defaults & round-trip
     var defaults = SettingsService.Load(tempDir);
-    Assert(defaults.FloatingTop && defaults.CompactWidth == 216 && defaults.AutoHideFullscreen, "SettingsService returns expected defaults when file missing");
+    Assert(
+        defaults.FloatingTop &&
+        defaults.CompactWidth == 216 &&
+        Math.Abs(defaults.Opacity - 0.88) < 0.001 &&
+        defaults.AutoHideFullscreen,
+        "SettingsService returns expected translucent defaults when file missing");
 
     var custom = new AppSettings
     {

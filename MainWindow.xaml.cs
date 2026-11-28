@@ -364,7 +364,8 @@ public partial class MainWindow : Window
         if (expand)
         {
             IslandBorder.CornerRadius = new CornerRadius(20);
-            AnimateDouble(IslandBorder, OpacityProperty, _settings.Opacity, TimeSpan.FromMilliseconds(160), ease);
+            IslandBorder.BeginAnimation(OpacityProperty, null);
+            IslandBorder.Opacity = 1.0;
             if (_isFullscreenCompact)
             {
                 AnimateDouble(this, TopProperty, _monitorBaseTop + (_settings.FloatingTop ? 6 : 0), TimeSpan.FromMilliseconds(180), ease);
@@ -417,7 +418,8 @@ public partial class MainWindow : Window
             if (_isFullscreenCompact)
             {
                 IslandBorder.CornerRadius = new CornerRadius(0, 0, 8, 8);
-                AnimateDouble(IslandBorder, OpacityProperty, 0.78, TimeSpan.FromMilliseconds(180), ease);
+                IslandBorder.BeginAnimation(OpacityProperty, null);
+                IslandBorder.Opacity = 1.0;
                 AnimateDouble(this, TopProperty, _monitorBaseTop, TimeSpan.FromMilliseconds(180), ease);
                 CompactView.Visibility = Visibility.Collapsed;
                 FullscreenNotchView.Visibility = Visibility.Visible;
@@ -580,7 +582,7 @@ public partial class MainWindow : Window
             BeginAnimation(TopProperty, null);
             Top = _monitorBaseTop + (_settings.FloatingTop ? 6 : 0);
             IslandBorder.BeginAnimation(OpacityProperty, null);
-            IslandBorder.Opacity = _settings.Opacity;
+            IslandBorder.Opacity = 1.0;
         }
         if (!_isExpanded && !_isFullscreenCompact)
         {
@@ -605,8 +607,9 @@ public partial class MainWindow : Window
     {
         bool useDynamic = _settings.DynamicColor && _mediaIsPlaying && _currentDominantColor.HasValue;
 
-        Color baseBg = Color.FromRgb(0x20, 0x20, 0x20);
-        Color baseBorder = Color.FromRgb(0x32, 0x32, 0x32);
+        byte surfaceAlpha = (byte)Math.Round(Math.Clamp(_settings.Opacity, 0.75, 1.0) * 255);
+        Color baseBg = Color.FromArgb(surfaceAlpha, 0x20, 0x20, 0x20);
+        Color baseBorder = Color.FromArgb(surfaceAlpha, 0x32, 0x32, 0x32);
         Color targetBg = baseBg;
         Color targetBorder = baseBorder;
         Color targetAccent = (Color)ColorConverter.ConvertFromString(_settings.AccentHex);

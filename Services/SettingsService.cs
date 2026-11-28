@@ -7,7 +7,7 @@ public sealed class AppSettings
 {
     public bool FloatingTop { get; set; } = true;
     public double CompactWidth { get; set; } = 216;
-    public double Opacity { get; set; } = 1.0;
+    public double Opacity { get; set; } = 0.88;
     public bool ExpandOnHover { get; set; } = true;
     public bool DynamicColor { get; set; } = true;
     public bool AutoHideFullscreen { get; set; } = true;
