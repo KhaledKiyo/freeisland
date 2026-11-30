@@ -22,7 +22,7 @@ public sealed record SpeedTestProgress(
     double? UploadMbps,
     string StatusText);
 
-public sealed class SpeedTestService : IDisposable
+public sealed class SpeedTestService : ISpeedTestRunner
 {
     private const string DownloadUrl = "https://speed.cloudflare.com/__down?bytes=20000000";
     private const string UploadUrl = "https://speed.cloudflare.com/__up";

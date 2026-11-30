@@ -4,21 +4,32 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>FreeIsland</AssemblyName>
     <RootNamespace>FreeIsland</RootNamespace>
-    <Version>1.2.0</Version>
-    <AssemblyVersion>1.2.0.0</AssemblyVersion>
-    <FileVersion>1.2.0.0</FileVersion>
-    <InformationalVersion>1.2.0</InformationalVersion>
-    <DefaultItemExcludes>$(DefaultItemExcludes);FreeIsland.Tests\**</DefaultItemExcludes>
+    <Version>1.2.1</Version>
+    <AssemblyVersion>1.2.1.0</AssemblyVersion>
+    <FileVersion>1.2.1.0</FileVersion>
+    <InformationalVersion>1.2.1</InformationalVersion>
+    <DefaultItemExcludes>$(DefaultItemExcludes);FreeIsland.Tests\**;FreeIsland.Core\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="FreeIsland.Core\FreeIsland.Core.csproj" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+    <Using Include="FreeIsland.Core.Clips" />
+    <Using Include="FreeIsland.Core.Markdown" />
+    <Using Include="FreeIsland.Core.Navigation" />
+    <Using Include="FreeIsland.Core.State" />
+    <Using Include="FreeIsland.Core.Notes" />
+    <Using Include="FreeIsland.Core.Media" />
   </ItemGroup>
 
 </Project>

@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
+using FreeIsland.Core.Markdown;
 using WpfCheckBox = System.Windows.Controls.CheckBox;
 
 namespace FreeIsland.Services;
@@ -61,10 +62,10 @@ public static class MarkdownRenderer
                     doc.Blocks.Add(BuildChecklist(check, onToggleChecklist));
                     break;
                 case MarkdownBulletItem bullet:
-                    doc.Blocks.Add(BuildListLine("•  ", bullet.Text));
+                    doc.Blocks.Add(BuildListLine("•  ", bullet.Text, bullet.IndentLevel));
                     break;
                 case MarkdownNumberedItem numbered:
-                    doc.Blocks.Add(BuildListLine($"{numbered.Number}. ", numbered.Text));
+                    doc.Blocks.Add(BuildListLine($"{numbered.Number}. ", numbered.Text, numbered.IndentLevel));
                     break;
                 case MarkdownParagraph p:
                     var para = new Paragraph { Margin = new Thickness(0, 0, 0, 6), LineHeight = 17 };
@@ -167,7 +168,7 @@ public static class MarkdownRenderer
             cb.Click += (_, _) => onToggle(lineIdx);
         }
 
-        var p = new Paragraph { Margin = new Thickness(2, 0, 0, 4), LineHeight = 17 };
+        var p = new Paragraph { Margin = new Thickness(2 + item.IndentLevel * 12, 0, 0, 4), LineHeight = 17 };
         p.Inlines.Add(new InlineUIContainer(cb) { BaselineAlignment = BaselineAlignment.Center });
 
         var span = new Span();
@@ -181,11 +182,11 @@ public static class MarkdownRenderer
         return p;
     }
 
-    private static Paragraph BuildListLine(string marker, string text)
+    private static Paragraph BuildListLine(string marker, string text, int indentLevel)
     {
         var p = new Paragraph
         {
-            Margin = new Thickness(4, 0, 0, 4),
+            Margin = new Thickness(4 + indentLevel * 12, 0, 0, 4),
             TextIndent = -10,
             Padding = new Thickness(10, 0, 0, 0),
             LineHeight = 17

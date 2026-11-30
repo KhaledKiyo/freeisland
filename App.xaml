@@ -3,6 +3,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
+        <SolidColorBrush x:Key="IslandInsetBackground" Color="#30101010"/>
+        <SolidColorBrush x:Key="IslandInsetBorder" Color="#553A3A3A"/>
+
         <!-- Global Dark ToolTip -->
         <Style TargetType="ToolTip">
             <Setter Property="OverridesDefaultStyle" Value="True"/>

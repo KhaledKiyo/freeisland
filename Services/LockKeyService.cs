@@ -6,7 +6,7 @@ namespace FreeIsland.Services;
 /// <summary>
 /// Monitors Caps Lock and Num Lock toggle states without installing a global keyboard hook.
 /// </summary>
-public sealed class LockKeyService : IDisposable
+public sealed class LockKeyService : ILockKeyMonitor
 {
     private const int VkCapital = 0x14;
     private const int VkNumLock = 0x90;

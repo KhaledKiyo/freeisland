@@ -60,7 +60,7 @@ public partial class MainWindow
         }
 
         SpeedStatusText.Text = state.Phase == SpeedTestPhase.Completed
-            ? $"Completed at {DateTime.Now:HH:mm} · Cloudflare edge"
+            ? $"Indicative result · {DateTime.Now:HH:mm} · Cloudflare edge"
             : state.StatusText;
     }
 
@@ -69,6 +69,5 @@ public partial class MainWindow
         _speedTestCts?.Cancel();
         _speedTestCts?.Dispose();
         _speedTestCts = null;
-        _speedTestService.Dispose();
     }
 }

@@ -33,22 +33,25 @@ public partial class MainWindow
 
     private bool _isDraggingFromShelf;
 
-    private void LoadShelfItems()
+    private async Task LoadShelfItemsAsync()
     {
-        foreach (var stored in ShelfStorageService.Load())
+        var items = await Task.Run(() => _services.Shelf.Load()
+            .Where(stored => !string.IsNullOrWhiteSpace(stored.FullPath))
+            .Select(stored => CreateShelfItem(stored.FullPath, stored.IsManagedTemp))
+            .ToArray());
+        foreach (var item in items)
         {
-            if (string.IsNullOrWhiteSpace(stored.FullPath)) continue;
-            if (_shelfFiles.Any(f => string.Equals(f.FullPath, stored.FullPath, StringComparison.OrdinalIgnoreCase)))
+            if (_shelfFiles.Any(f => string.Equals(f.FullPath, item.FullPath, StringComparison.OrdinalIgnoreCase)))
                 continue;
 
-            _shelfFiles.Add(CreateShelfItem(stored.FullPath, stored.IsManagedTemp));
+            _shelfFiles.Add(item);
         }
         UpdateShelfHeader();
     }
 
     private void SaveShelfItems()
     {
-        ShelfStorageService.Save(_shelfFiles.Select(f => new ShelfStoredItem(f.FullPath, f.IsManagedTemp)));
+        _services.Shelf.Save(_shelfFiles.Select(f => new ShelfStoredItem(f.FullPath, f.IsManagedTemp)));
     }
 
     private void AddShelfPaths(IEnumerable<string> paths, bool isManagedTemp = false)
@@ -71,7 +74,7 @@ public partial class MainWindow
         }
     }
 
-    private static ShelfFileItem CreateShelfItem(string path, bool isManagedTemp = false)
+    private ShelfFileItem CreateShelfItem(string path, bool isManagedTemp = false)
     {
         var name = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
         if (string.IsNullOrEmpty(name)) name = path;
@@ -114,7 +117,7 @@ public partial class MainWindow
 
             var ext = Path.GetExtension(path);
             var extLabel = string.IsNullOrEmpty(ext) ? string.Empty : $" · {ext.TrimStart('.').ToUpperInvariant()}";
-            var subtitle = $"{ShelfStorageService.FormatBytes(sizeBytes)}{extLabel}";
+            var subtitle = $"{_services.Shelf.FormatBytes(sizeBytes)}{extLabel}";
 
             ImageSource? thumb = null;
             if (ImageExtensions.Contains(ext))
@@ -198,7 +201,7 @@ public partial class MainWindow
         _collapseTimer.Stop();
         if (AppsPanel.Visibility != Visibility.Visible)
         {
-            SelectTab(1);
+            SelectTab(TabId.Shelf);
             SetShelfDropHighlight(true);
         }
         SetExpanded(true);
@@ -295,7 +298,7 @@ public partial class MainWindow
         try
         {
             var data = new DataObject(DataFormats.FileDrop, paths);
-            DragDrop.DoDragDrop(source, data, DragDropEffects.Copy | DragDropEffects.Move);
+            DragDrop.DoDragDrop(source, data, DragDropEffects.Copy);
         }
         finally
         {
@@ -416,7 +419,7 @@ public partial class MainWindow
                 var image = Clipboard.GetImage();
                 if (image is not null)
                 {
-                    var savedPath = ShelfStorageService.SaveClipboardImage(image);
+                    var savedPath = _services.Shelf.SaveClipboardImage(image);
                     if (savedPath is not null)
                     {
                         AddShelfPaths([savedPath], isManagedTemp: true);
@@ -443,7 +446,7 @@ public partial class MainWindow
         {
             if (item.IsManagedTemp)
             {
-                ShelfStorageService.CleanupManagedFile(item.FullPath);
+                _services.Shelf.CleanupManagedFile(item.FullPath);
             }
             _shelfFiles.Remove(item);
             UpdateShelfHeader();
@@ -477,7 +480,7 @@ public partial class MainWindow
         {
             if (item.IsManagedTemp)
             {
-                ShelfStorageService.CleanupManagedFile(item.FullPath);
+                _services.Shelf.CleanupManagedFile(item.FullPath);
             }
         }
 
@@ -504,7 +507,7 @@ public partial class MainWindow
         long totalBytes = _shelfFiles.Where(f => f.Exists && !f.IsDirectory).Sum(f => f.SizeBytes);
         string countLabel = $"{_shelfFiles.Count} {(_shelfFiles.Count == 1 ? "item" : "items")}";
         ShelfStatusText.Text = totalBytes > 0
-            ? $"{countLabel} · {ShelfStorageService.FormatBytes(totalBytes)}"
+            ? $"{countLabel} · {_services.Shelf.FormatBytes(totalBytes)}"
             : countLabel;
     }
 }

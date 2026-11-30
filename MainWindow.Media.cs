@@ -66,12 +66,15 @@ public partial class MainWindow
         bool artistChanged = !string.Equals(MediaArtistText.Text, info.Artist, StringComparison.Ordinal);
         string compactTitle = info.HasSession ? info.Title : string.Empty;
         bool compactTitleChanged = !string.Equals(CompactTitleText.Text, compactTitle, StringComparison.Ordinal);
-        bool albumArtChanged = !ReferenceEquals(ExpandedAlbumArt.Source, info.AlbumArt);
+        bool albumArtChanged = info.AlbumArtIdentity is { } identity
+            ? !string.Equals(_currentMediaArtIdentity, identity, StringComparison.Ordinal)
+            : !ReferenceEquals(ExpandedAlbumArt.Source, info.AlbumArt);
 
         _mediaIsPlaying = info.IsPlaying;
         _mediaPosition = info.Position;
         _mediaDuration = info.Duration;
         _mediaUpdated = info.LastUpdated;
+        _mediaPlaybackRate = double.IsFinite(info.PlaybackRate) && info.PlaybackRate > 0 ? info.PlaybackRate : 1.0;
         _currentDominantColor = info.DominantColor;
         if (playbackChanged)
             RebuildWaveGeometry();
@@ -97,6 +100,7 @@ public partial class MainWindow
             {
                 ExpandedAlbumArt.Source = info.AlbumArt;
                 CompactAlbumArt.Source = info.AlbumArt;
+                _currentMediaArtIdentity = info.AlbumArtIdentity;
             }
 
             if (albumArtChanged || playbackChanged)
@@ -218,7 +222,7 @@ public partial class MainWindow
         if (!_mediaIsPlaying) return _mediaPosition > _mediaDuration ? _mediaDuration : _mediaPosition;
 
         var elapsed = DateTimeOffset.UtcNow - _mediaUpdated;
-        var pos = _mediaPosition + (elapsed > TimeSpan.Zero ? elapsed : TimeSpan.Zero);
+        var pos = _mediaPosition + (elapsed > TimeSpan.Zero ? TimeSpan.FromTicks((long)(elapsed.Ticks * _mediaPlaybackRate)) : TimeSpan.Zero);
         return pos > _mediaDuration ? _mediaDuration : pos;
     }
 
@@ -371,7 +375,14 @@ public partial class MainWindow
             WaveSeekPreview.Visibility = Visibility.Collapsed;
         RenderWaveProgress();
         e.Handled = true;
-        await _mediaService.SeekAsync(target);
+        try
+        {
+            await _mediaService.SeekAsync(target);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("Could not seek media playback", ex);
+        }
     }
 
     private void WaveProgressHost_MouseMove(object sender, MouseEventArgs e)
@@ -461,11 +472,16 @@ public partial class MainWindow
             var bar = _equalizerBars[i];
             bar.Visibility = Visibility.Visible;
             bar.Width = barWidth;
+            bar.Height = panelHeight;
+            bar.RenderTransformOrigin = new Point(0.5, 0.5);
+            if (bar.RenderTransform is not ScaleTransform)
+                bar.RenderTransform = new ScaleTransform(1, 1);
             bar.CornerRadius = new CornerRadius(barWidth / 2);
             bar.Margin = i < _equalizerBars.Length - 1 ? new Thickness(0, 0, spacing, 0) : new Thickness(0);
             if (_settings.ReduceMotion)
             {
-                bar.Height = 3 + staticLevels[i] * (panelHeight - 3);
+                ((ScaleTransform)bar.RenderTransform).ScaleY =
+                    (3 + staticLevels[i] * (panelHeight - 3)) / panelHeight;
                 bar.Opacity = 0.55 + 0.45 * staticLevels[i];
             }
         }
@@ -515,17 +531,27 @@ public partial class MainWindow
                 _equalizerLevels[i] += (target - _equalizerLevels[i]) * 0.55;
             else
                 _equalizerLevels[i] = Math.Max(target, _equalizerLevels[i] - 0.075);
-            bar.Height = minHeight + _equalizerLevels[i] * (maxHeight - minHeight);
+            ((ScaleTransform)bar.RenderTransform).ScaleY =
+                (minHeight + _equalizerLevels[i] * (maxHeight - minHeight)) / maxHeight;
             bar.Opacity = 0.55 + 0.45 * _equalizerLevels[i];
         }
     }
 
-    private async void PlayPauseBtn_Click(object sender, RoutedEventArgs e) =>
-        await _mediaService.TogglePlayPauseAsync();
+    private async void PlayPauseBtn_Click(object sender, RoutedEventArgs e)
+    {
+        try { await _mediaService.TogglePlayPauseAsync(); }
+        catch (Exception ex) { AppLog.Write("Could not toggle media playback", ex); }
+    }
 
-    private async void PrevMediaBtn_Click(object sender, RoutedEventArgs e) =>
-        await _mediaService.PreviousAsync();
+    private async void PrevMediaBtn_Click(object sender, RoutedEventArgs e)
+    {
+        try { await _mediaService.PreviousAsync(); }
+        catch (Exception ex) { AppLog.Write("Could not skip to previous media", ex); }
+    }
 
-    private async void NextMediaBtn_Click(object sender, RoutedEventArgs e) =>
-        await _mediaService.NextAsync();
+    private async void NextMediaBtn_Click(object sender, RoutedEventArgs e)
+    {
+        try { await _mediaService.NextAsync(); }
+        catch (Exception ex) { AppLog.Write("Could not skip to next media", ex); }
+    }
 }

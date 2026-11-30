@@ -1,15 +1,15 @@
 using System.Text.RegularExpressions;
 
-namespace FreeIsland.Services;
+namespace FreeIsland.Core.Markdown;
 
 public abstract record MarkdownBlock;
 public sealed record MarkdownHeading(int Level, string Text) : MarkdownBlock;
 public sealed record MarkdownCodeBlock(string Language, string Code) : MarkdownBlock;
 public sealed record MarkdownQuote(string Text) : MarkdownBlock;
 public sealed record MarkdownHorizontalRule : MarkdownBlock;
-public sealed record MarkdownChecklistItem(int LineIndex, bool IsChecked, string Text) : MarkdownBlock;
-public sealed record MarkdownBulletItem(string Text) : MarkdownBlock;
-public sealed record MarkdownNumberedItem(int Number, string Text) : MarkdownBlock;
+public sealed record MarkdownChecklistItem(int LineIndex, bool IsChecked, string Text, int IndentLevel = 0) : MarkdownBlock;
+public sealed record MarkdownBulletItem(string Text, int IndentLevel = 0) : MarkdownBlock;
+public sealed record MarkdownNumberedItem(int Number, string Text, int IndentLevel = 0) : MarkdownBlock;
 public sealed record MarkdownParagraph(string Text) : MarkdownBlock;
 
 public enum MarkdownInlineKind
@@ -26,6 +26,9 @@ public sealed record MarkdownInline(MarkdownInlineKind Kind, string Text, string
 
 public static partial class MarkdownService
 {
+    public static int CountLines(string? text) =>
+        string.IsNullOrEmpty(text) ? 0 : 1 + text.Count(character => character == '\n');
+
     [GeneratedRegex(@"^(#{1,3})\s+(.+)$")]
     private static partial Regex HeadingRegex();
 
@@ -45,7 +48,7 @@ public static partial class MarkdownService
     private static partial Regex HrRegex();
 
     [GeneratedRegex(
-        @"`([^`]+)`|\[([^\]]+)\]\((https?://[^\s)]+)\)|\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|\*(.+?)\*|_(.+?)_|(https?://[^\s<>()]+)",
+        @"`([^`]+)`|\[([^\]]+)\]\((https?://[^\s)]+)\)|\*\*(.+?)\*\*|(?<![\p{L}\p{N}_])__(?![A-Za-z][A-Za-z0-9]*__)(.+?)__(?![\p{L}\p{N}_])|~~(.+?)~~|\*(.+?)\*|(?<![\p{L}\p{N}_])_([^_\r\n]+?)_(?![\p{L}\p{N}_])|(https?://[^\s<>()]*[^\s<>()\.,!?;:])",
         RegexOptions.Compiled)]
     private static partial Regex InlineTokenRegex();
 
@@ -123,7 +126,7 @@ public static partial class MarkdownService
             {
                 FlushParagraph();
                 bool isChecked = checklistMatch.Groups[2].Value is "x" or "X";
-                blocks.Add(new MarkdownChecklistItem(i, isChecked, checklistMatch.Groups[3].Value));
+                blocks.Add(new MarkdownChecklistItem(i, isChecked, checklistMatch.Groups[3].Value, GetIndentLevel(line)));
                 continue;
             }
 
@@ -131,7 +134,7 @@ public static partial class MarkdownService
             if (bulletMatch.Success)
             {
                 FlushParagraph();
-                blocks.Add(new MarkdownBulletItem(bulletMatch.Groups[1].Value));
+                blocks.Add(new MarkdownBulletItem(bulletMatch.Groups[1].Value, GetIndentLevel(line)));
                 continue;
             }
 
@@ -139,7 +142,7 @@ public static partial class MarkdownService
             if (numberedMatch.Success && int.TryParse(numberedMatch.Groups[1].Value, out int num))
             {
                 FlushParagraph();
-                blocks.Add(new MarkdownNumberedItem(num, numberedMatch.Groups[2].Value));
+                blocks.Add(new MarkdownNumberedItem(num, numberedMatch.Groups[2].Value, GetIndentLevel(line)));
                 continue;
             }
 
@@ -243,6 +246,11 @@ public static partial class MarkdownService
 
         int lineStart = text.LastIndexOf('\n', Math.Max(0, caretIndex - 1));
         lineStart = lineStart < 0 ? 0 : lineStart + 1;
+        string[] allLines = text.Replace("\r\n", "\n").Split('\n');
+        int currentLineIndex = 0;
+        for (int i = 0; i < lineStart; i++)
+            if (text[i] == '\n') currentLineIndex++;
+        if (IsInsideCodeFence(allLines, currentLineIndex)) return null;
 
         int lineEnd = text.IndexOf('\n', caretIndex);
         if (lineEnd < 0) lineEnd = text.Length;
@@ -297,5 +305,27 @@ public static partial class MarkdownService
         string insertion = newline + prefix;
         string resultText = text[..caretIndex] + insertion + text[caretIndex..];
         return (resultText, caretIndex + insertion.Length);
+    }
+
+    private static bool IsInsideCodeFence(string[] lines, int lineIndex)
+    {
+        bool inside = false;
+        for (int i = 0; i < lineIndex; i++)
+        {
+            if (lines[i].TrimStart().StartsWith("```", StringComparison.Ordinal))
+                inside = !inside;
+        }
+        return inside;
+    }
+
+    private static int GetIndentLevel(string line)
+    {
+        int columns = 0;
+        foreach (char c in line)
+        {
+            if (!char.IsWhiteSpace(c)) break;
+            columns += c == '\t' ? 4 : 1;
+        }
+        return columns / 2;
     }
 }

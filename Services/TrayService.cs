@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace FreeIsland.Services;
@@ -7,11 +8,16 @@ public sealed class TrayService : IDisposable
 {
     private readonly NotifyIcon _notifyIcon;
 
-    public TrayService(Action onToggleVisibility, Action onResetPosition, Action onExit)
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyIcon(IntPtr hIcon);
+
+    public TrayService(Action onToggleVisibility, Action onResetPosition, Action onSettings, Action onExit)
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add("Show / Hide Island", null, (_, _) => onToggleVisibility());
         menu.Items.Add("Center at Top", null, (_, _) => onResetPosition());
+        menu.Items.Add("Settings", null, (_, _) => onSettings());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit FreeIsland", null, (_, _) => onExit());
 
@@ -35,7 +41,16 @@ public sealed class TrayService : IDisposable
         g.FillRectangle(brush, 1, 4, 14, 8);
         using var accent = new SolidBrush(Color.FromArgb(245, 245, 245));
         g.FillEllipse(accent, 3, 6, 4, 4);
-        return Icon.FromHandle(bmp.GetHicon());
+        IntPtr handle = bmp.GetHicon();
+        try
+        {
+            using var borrowed = Icon.FromHandle(handle);
+            return (Icon)borrowed.Clone();
+        }
+        finally
+        {
+            DestroyIcon(handle);
+        }
     }
 
     public void Dispose()

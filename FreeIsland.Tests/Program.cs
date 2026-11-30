@@ -1,6 +1,13 @@
 using System.IO;
+using System.Globalization;
 using FreeIsland;
 using FreeIsland.Services;
+using FreeIsland.Core.Markdown;
+using FreeIsland.Core.Clips;
+using FreeIsland.Core.Navigation;
+using FreeIsland.Core.State;
+using FreeIsland.Core.Notes;
+using FreeIsland.Core.Media;
 
 int passed = 0;
 int failed = 0;
@@ -22,6 +29,47 @@ void Assert(bool condition, string name)
 string tempDir = Path.Combine(Path.GetTempPath(), $"FreeIslandTests_{Guid.NewGuid():N}");
 Directory.CreateDirectory(tempDir);
 
+Assert(TabId.Media.Cycle(-1) == TabId.Speed && TabId.Speed.Cycle(1) == TabId.Media,
+    "TabId cycles safely in both directions without numeric tab logic");
+var islandState = new IslandPresentationState().Expand().SetFullscreenCompact(true).ShowOsd();
+islandState = islandState.Collapse();
+Assert(islandState.Mode == IslandMode.FullscreenNotch && islandState.IsOsdActive,
+    "Island presentation transitions preserve fullscreen and OSD state across collapse");
+Assert(
+    AutoHidePolicy.ShouldHide(true, true, false, false) &&
+    AutoHidePolicy.ShouldHide(false, false, true, true) &&
+    !AutoHidePolicy.ShouldHide(false, true, false, true),
+    "Auto-hide policy independently respects fullscreen and maximized-window settings");
+
+var currentSession = new object();
+var backgroundSession = new object();
+var selectedSession = MediaSessionSelection.SelectPreferred(new[]
+{
+    new MediaSessionCandidate<object>(currentSession, true, DateTimeOffset.MinValue, true),
+    new MediaSessionCandidate<object>(backgroundSession, true, DateTimeOffset.UtcNow, false)
+});
+Assert(ReferenceEquals(selectedSession, currentSession),
+    "Media session selection keeps the current player when it is actively playing");
+selectedSession = MediaSessionSelection.SelectPreferred(new[]
+{
+    new MediaSessionCandidate<object>(currentSession, false, DateTimeOffset.UtcNow, true),
+    new MediaSessionCandidate<object>(backgroundSession, true, DateTimeOffset.UtcNow.AddMinutes(-1), false)
+});
+Assert(ReferenceEquals(selectedSession, backgroundSession),
+    "Media session selection prefers an active player over an idle current session");
+
+var memoryNotes = new MemoryNotesStore();
+var notesModel = new NotesViewModel(memoryNotes);
+notesModel.Text = "hello";
+notesModel.MarkDirty();
+var wrappedNote = notesModel.WrapSelection(0, 5, "**");
+Assert(wrappedNote.Text == "**hello**" && wrappedNote.CaretIndex == 9,
+    "Notes model wraps selected text and returns the caret position");
+notesModel.Text = wrappedNote.Text;
+notesModel.MarkDirty();
+Assert(notesModel.SavePending() && memoryNotes.Text == "**hello**" && !notesModel.IsDirty,
+    "Notes model saves through its injected store and clears dirty state");
+
 try
 {
     string atomicPath = Path.Combine(tempDir, "atomic.txt");
@@ -39,6 +87,7 @@ try
         defaults.CompactWidth == 216 &&
         Math.Abs(defaults.Opacity - 0.88) < 0.001 &&
         defaults.AutoHideFullscreen &&
+        defaults.AutoHideMaximized &&
         !defaults.CaptureClipboardHistory &&
         !defaults.ReduceMotion,
         "SettingsService returns expected translucent defaults when file missing");
@@ -51,6 +100,7 @@ try
         ExpandOnHover = false,
         DynamicColor = false,
         AutoHideFullscreen = false,
+        AutoHideMaximized = false,
         MonitorDeviceName = @"\\.\DISPLAY2",
         AccentHex = "#8AB4F8",
         BadgeTime = true,
@@ -63,7 +113,8 @@ try
         Use24HourClock = false,
         CaptureClipboardHistory = true,
         ClipboardHistoryRetentionDays = 7,
-        ReduceMotion = true
+        ReduceMotion = true,
+        HotkeyKey = "K"
     };
     SettingsService.Save(custom, tempDir);
     var reloaded = SettingsService.Load(tempDir);
@@ -74,6 +125,7 @@ try
         !reloaded.ExpandOnHover &&
         !reloaded.DynamicColor &&
         !reloaded.AutoHideFullscreen &&
+        !reloaded.AutoHideMaximized &&
         reloaded.MonitorDeviceName == @"\\.\DISPLAY2" &&
         reloaded.AccentHex == "#8AB4F8" &&
         reloaded.BadgeTime &&
@@ -86,13 +138,15 @@ try
         !reloaded.Use24HourClock &&
         reloaded.CaptureClipboardHistory &&
         reloaded.ClipboardHistoryRetentionDays == 7 &&
-        reloaded.ReduceMotion,
+        reloaded.ReduceMotion &&
+        reloaded.HotkeyKey == "K",
         "SettingsService round-trips all AppSettings properties");
 
     File.WriteAllText(Path.Combine(tempDir, "settings.json"), "{\"CompactWidth\":220}");
     var upgradedSettings = SettingsService.Load(tempDir);
     Assert(
         !upgradedSettings.CaptureClipboardHistory &&
+        upgradedSettings.AutoHideMaximized &&
         upgradedSettings.ClipboardHistoryRetentionDays == 0 &&
         !upgradedSettings.ReduceMotion,
         "SettingsService keeps clipboard history disabled for older settings files");
@@ -119,6 +173,37 @@ try
     Assert(
         fallback.CompactWidth == 216 && SettingsService.LastLoadWarning is not null,
         "SettingsService reports corrupt settings when no backup exists");
+
+    File.WriteAllText(Path.Combine(tempDir, "settings.json"), "{\"AccentHex\":\"not-a-color\",\"CompactWidth\":9999,\"HotkeyKey\":\"Q\"}");
+    var sanitized = SettingsService.Load(tempDir);
+    Assert(sanitized.AccentHex == "#FFFFFF" && sanitized.CompactWidth == 280 && sanitized.HotkeyKey == "I",
+        "SettingsService sanitizes invalid accent, width, and hotkey values");
+
+    string protectedDir = Path.Combine(tempDir, "failed-load-protection");
+    Directory.CreateDirectory(protectedDir);
+    string protectedNotes = Path.Combine(protectedDir, "notes.txt");
+    Directory.CreateDirectory(protectedNotes);
+    _ = NotesService.Load(protectedDir);
+    bool notesOverwriteBlocked = false;
+    try { NotesService.Save("replacement", protectedDir); }
+    catch (IOException) { notesOverwriteBlocked = true; }
+    Assert(notesOverwriteBlocked, "NotesService blocks writes after a failed load");
+
+    string protectedClips = Path.Combine(protectedDir, "clips.json");
+    File.WriteAllText(protectedClips, "{ unreadable json");
+    _ = ClipStorageService.Load(protectedDir);
+    bool clipOverwriteBlocked = false;
+    try { ClipStorageService.Save([], protectedDir); }
+    catch (IOException) { clipOverwriteBlocked = true; }
+    Assert(clipOverwriteBlocked && File.ReadAllText(protectedClips) == "{ unreadable json",
+        "ClipStorageService preserves unreadable history instead of overwriting it");
+
+    string protectedShelf = Path.Combine(protectedDir, "shelf.json");
+    File.WriteAllText(protectedShelf, "{ unreadable json");
+    _ = ShelfStorageService.Load(protectedDir);
+    ShelfStorageService.Save([], protectedDir);
+    Assert(File.ReadAllText(protectedShelf) == "{ unreadable json",
+        "ShelfStorageService preserves unreadable data instead of overwriting it");
 
     // 3. ClipStorageService round-trip & pinned flag
     var copiedAt = DateTimeOffset.UtcNow.AddHours(-2);
@@ -150,6 +235,20 @@ try
             0,
             DateTimeOffset.UtcNow),
         "ClipStorageService expires old pinned and unpinned clips only when retention is enabled");
+
+    var clipRules = new ClipHistoryService(maxItems: 3);
+    var managedClips = clipRules.Add([], "first\nline", copiedAt);
+    managedClips = clipRules.Add(managedClips, "second", copiedAt.AddMinutes(1));
+    managedClips = clipRules.TogglePin(managedClips, "first\nline");
+    managedClips = clipRules.Add(managedClips, "first\nline", copiedAt.AddMinutes(2));
+    Assert(managedClips.Count == 2 && managedClips[0].IsPinned &&
+        managedClips[0].CopiedAtUtc == copiedAt.AddMinutes(2) && managedClips[0].Preview == "first line",
+        "ClipHistoryService deduplicates, updates timestamps, and preserves pin ordering");
+    managedClips = clipRules.Add(managedClips, "third", copiedAt.AddMinutes(3));
+    managedClips = clipRules.Add(managedClips, "fourth", copiedAt.AddMinutes(4));
+    Assert(managedClips.Count == 3 && managedClips[0].IsPinned &&
+        !managedClips.Any(clip => clip.FullText == "second"),
+        "ClipHistoryService trims the oldest unpinned clip while retaining pinned items");
 
     // 4. NotesService round-trip
     Assert(NotesService.Load(tempDir) == string.Empty, "NotesService returns empty string when notes.txt missing");
@@ -188,20 +287,26 @@ try
     File.WriteAllText(Path.Combine(tempDir, "shelf.json"), "{ invalid json");
     Assert(ShelfStorageService.Load(tempDir).Count == 0, "ShelfStorageService falls back to empty list on corrupt JSON");
 
-    Assert(
-        ShelfStorageService.FormatBytes(512) == "512 B" &&
-        ShelfStorageService.FormatBytes(1536) == "1.5 KB" &&
-        ShelfStorageService.FormatBytes(2 * 1024 * 1024) == "2 MB",
-        "ShelfStorageService.FormatBytes formats B, KB, and MB cleanly");
+    var originalCulture = CultureInfo.CurrentCulture;
+    try
+    {
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+        Assert(
+            ShelfStorageService.FormatBytes(512) == "512 B" &&
+            ShelfStorageService.FormatBytes(1536) == "1,5 KB" &&
+            ShelfStorageService.FormatBytes(2 * 1024 * 1024) == "2 MB",
+            "ShelfStorageService.FormatBytes follows the current culture");
+    }
+    finally { CultureInfo.CurrentCulture = originalCulture; }
 
     // 7. Service lifecycle sanity (FullscreenService, LockKeyService)
     using (var fs = new FullscreenService())
     {
-        Assert(!fs.IsFullscreen, "FullscreenService starts with IsFullscreen = false");
+        Assert(!fs.IsFullscreen && !fs.IsMaximized, "FullscreenService starts with fullscreen and maximized states clear");
     }
     using (var lk = new LockKeyService())
     {
-        Assert(true, "LockKeyService constructs and disposes cleanly");
+        Assert(lk is not null, "LockKeyService constructs and disposes cleanly");
     }
 
     // 8. SpeedTestService math & formatting
@@ -211,12 +316,18 @@ try
         SpeedTestService.BytesToMbps(1000, 0) == 0,
         "SpeedTestService.BytesToMbps converts bytes/sec to Mbps and guards invalid inputs");
 
-    Assert(
-        SpeedTestService.FormatPingMs(8.42) == "8.4" &&
+    var formatCulture = CultureInfo.CurrentCulture;
+    try
+    {
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+        Assert(
+        SpeedTestService.FormatPingMs(8.42) == "8,4" &&
         SpeedTestService.FormatPingMs(24.7) == "25" &&
-        SpeedTestService.FormatSpeedMbps(42.38) == "42.4" &&
+        SpeedTestService.FormatSpeedMbps(42.38) == "42,4" &&
         SpeedTestService.FormatSpeedMbps(154.9) == "155",
-        "SpeedTestService formatting helpers format ping and Mbps cleanly");
+        "SpeedTestService formatting helpers follow the current culture");
+    }
+    finally { CultureInfo.CurrentCulture = formatCulture; }
 
     // 9. Notes stats helper
     Assert(
@@ -246,6 +357,12 @@ try
         inlines.Any(i => i.Kind == MarkdownInlineKind.Link && i.Text == "site" && i.Url == "https://example.com"),
         "MarkdownService.ParseInlines parses bold, italic, code, and links");
 
+    var codeSafeInlines = MarkdownService.ParseInlines("my_var_name __init__ https://example.com/path.");
+    Assert(codeSafeInlines.All(i => i.Kind is not MarkdownInlineKind.Italic and not MarkdownInlineKind.Bold) &&
+        codeSafeInlines.Any(i => i.Kind == MarkdownInlineKind.Link && i.Url == "https://example.com/path") &&
+        codeSafeInlines.Any(i => i.Kind == MarkdownInlineKind.Text && i.Text.Contains('.')),
+        "MarkdownService preserves identifier underscores and trims URL punctuation");
+
     string toggled = MarkdownService.ToggleChecklistLine("- [ ] task one\n- [x] task two", 0);
     Assert(toggled == "- [x] task one\n- [x] task two", "MarkdownService.ToggleChecklistLine toggles checklist state on target line");
 
@@ -266,3 +383,10 @@ finally
 
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;
+
+sealed class MemoryNotesStore : INotesStore
+{
+    public string Text { get; private set; } = string.Empty;
+    public string Load() => Text;
+    public void Save(string text) => Text = text;
+}

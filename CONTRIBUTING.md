@@ -6,6 +6,7 @@ Thanks for helping out. FreeIsland is a small, focused utility, so the best cont
 
 - **Read [HANDOFF.md](HANDOFF.md).** It explains the architecture and lists rules that are easy to break (no `DropShadowEffect`, fixed window size, focus handling, no NuGet packages, and more).
 - For anything bigger than a small fix, open an issue first so we can agree on the approach.
+- Keep historical `RELEASE_NOTES_vX.Y.Z.md` files unchanged; document new changes in `CHANGELOG.md` and a new release-notes file.
 
 ## Setup
 
@@ -26,7 +27,7 @@ Quit FreeIsland before rebuilding, because the running `.exe` is locked on disk.
 dotnet run --project FreeIsland.Tests
 ```
 
-Every line should print `[PASS]`. If you add logic to `Services/`, add a check for it in `FreeIsland.Tests/Program.cs`. New logic that can be written as pure functions (like `MarkdownService`) is the easiest to test.
+Every line should print `[PASS]`. Add checks for new behavior in `FreeIsland.Tests/Program.cs`. Prefer platform-independent rules in `FreeIsland.Core/` so edge cases can be tested without launching Windows services or media players. For settings, cover defaults, round-tripping, older files, and reset behavior.
 
 ## Guidelines
 
@@ -34,6 +35,9 @@ Every line should print `[PASS]`. If you add logic to `Services/`, add a check f
 - **No new NuGet packages** unless there is a strong reason; explain it in the PR.
 - **Match the existing style:** file-scoped namespaces, nullable reference types on, one partial `MainWindow` file per feature.
 - **Respect focus and collapse behavior:** new text inputs must use the `FocusTextInput` / `RestoreNoActivateOnLostFocus` pattern, and new dialogs or drags must pause the collapse timer.
+- **Keep tab identity typed:** use `TabId`, not numeric tab positions. Add new view controls to the tab maps and cover state transitions with Core tests.
+- **Keep auto-hide monitor-scoped:** fullscreen and maximized-window detection must ignore other monitors and FreeIsland itself; preserve independent setting toggles.
+- **Keep release docs aligned:** update `CHANGELOG.md`, add release notes, and update README version/package names when preparing a release. Do not rewrite past release notes.
 - **Don't commit build output** (`bin/`, `obj/`, `release-*/`, zips).
 - **One change per pull request**, with a short description of what and why. Include a screenshot or short clip for UI changes.
 - **For releases:** keep all four version properties in `FreeIsland.csproj` aligned, update `README.md` and `CHANGELOG.md`, and add version-specific release notes. Preserve older release notes as historical records.
@@ -44,7 +48,7 @@ Every line should print `[PASS]`. If you add logic to `Services/`, add a check f
 - [ ] `dotnet run --project FreeIsland.Tests` passes
 - [ ] Expand/collapse, `Alt+I`, and the tab you touched still work
 - [ ] For compact/media UI changes, check narrow and wide pill sizes and verify waveform seeking stays aligned
-- [ ] Tested on a fullscreen app if you touched positioning or the mini-notch
+- [ ] Tested fullscreen and maximized windows on the selected monitor if you touched auto-hide or positioning
 - [ ] `CHANGELOG.md` updated under **Unreleased**
 
 ## Reporting bugs

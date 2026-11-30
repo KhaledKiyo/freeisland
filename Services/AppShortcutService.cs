@@ -7,6 +7,8 @@ public sealed record PinnedAppItem(string Name, string ExecutablePath);
 
 public static class AppShortcutService
 {
+    private static readonly object LoadStateLock = new();
+    private static readonly HashSet<string> FailedLoads = new(StringComparer.OrdinalIgnoreCase);
     private static readonly string AppsDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "FreeIsland");
@@ -19,18 +21,23 @@ public static class AppShortcutService
         var path = baseDir is null ? AppsPath : Path.Combine(baseDir, "apps.json");
         try
         {
-            if (File.Exists(path))
-            {
-                var json = File.ReadAllText(path);
-                var loaded = JsonSerializer.Deserialize<List<PinnedAppItem>>(json);
-                if (loaded is not null) return loaded;
-            }
+            var json = File.ReadAllText(path);
+            var loaded = JsonSerializer.Deserialize<List<PinnedAppItem>>(json)
+                ?? throw new JsonException("Pinned app storage did not contain a list.");
+            lock (LoadStateLock) FailedLoads.Remove(Path.GetFullPath(path));
+            return loaded;
         }
-        catch
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            // Fallback to empty list
+            lock (LoadStateLock) FailedLoads.Remove(Path.GetFullPath(path));
+            return [];
         }
-        return [];
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            lock (LoadStateLock) FailedLoads.Add(Path.GetFullPath(path));
+            AppLog.Write($"Could not load pinned apps from {path}; writes are disabled to protect existing data", ex);
+            return [];
+        }
     }
 
     public static void Save(IEnumerable<PinnedAppItem> apps, string? baseDir = null)
@@ -39,13 +46,17 @@ public static class AppShortcutService
         var path = Path.Combine(dir, "apps.json");
         try
         {
-            Directory.CreateDirectory(dir);
+            lock (LoadStateLock)
+            {
+                if (FailedLoads.Contains(Path.GetFullPath(path)))
+                    throw new IOException("Pinned apps were not loaded successfully; refusing to overwrite storage.");
+            }
             var json = JsonSerializer.Serialize(apps.ToList(), JsonOptions);
-            File.WriteAllText(path, json);
+            AtomicFileStorage.WriteAllText(path, json, keepBackup: true);
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Ignore write errors
+            AppLog.Write($"Could not save pinned apps to {path}", ex);
         }
     }
 }

@@ -27,4 +27,4 @@
 
 > Follow-up fixes and features are tracked in [CHANGELOG.md](CHANGELOG.md) under **Unreleased**; they are not part of the v1.0.0 download.
 
-Latest release: [FreeIsland v1.2.0](RELEASE_NOTES_v1.2.0.md).
+Latest release notes: [FreeIsland v1.2.1](RELEASE_NOTES_v1.2.1.md).

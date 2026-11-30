@@ -10,7 +10,7 @@ namespace FreeIsland.Services;
 /// Monitors the foreground window and reports when a fullscreen application
 /// covers the monitor hosting the FreeIsland window.
 /// </summary>
-public sealed class FullscreenService : IDisposable
+public sealed class FullscreenService : IFullscreenMonitor
 {
     private const uint MonitorDefaultToNearest = 2;
 
@@ -46,6 +46,7 @@ public sealed class FullscreenService : IDisposable
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsZoomed(IntPtr hWnd);
+
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -83,7 +84,8 @@ public sealed class FullscreenService : IDisposable
     private IntPtr _selfHwnd;
 
     public bool IsFullscreen { get; private set; }
-    public event Action<bool>? FullscreenChanged;
+    public bool IsMaximized { get; private set; }
+    public event Action? DisplayStateChanged;
 
     public FullscreenService()
     {
@@ -91,66 +93,67 @@ public sealed class FullscreenService : IDisposable
         {
             Interval = TimeSpan.FromMilliseconds(450)
         };
-        _pollTimer.Tick += (_, _) => CheckFullscreen();
+        _pollTimer.Tick += (_, _) => CheckDisplayState();
     }
 
     public void Initialize(Window window)
     {
         _selfHwnd = new WindowInteropHelper(window).Handle;
-        CheckFullscreen();
+        CheckDisplayState();
         _pollTimer.Start();
     }
 
-    private void CheckFullscreen()
+    private void CheckDisplayState()
     {
-        bool fullscreenNow = DetectFullscreenOnSameMonitor();
-        if (fullscreenNow == IsFullscreen) return;
+        var (fullscreenNow, maximizedNow) = DetectForegroundWindowState();
+        if (fullscreenNow == IsFullscreen && maximizedNow == IsMaximized) return;
 
         IsFullscreen = fullscreenNow;
-        FullscreenChanged?.Invoke(fullscreenNow);
+        IsMaximized = maximizedNow;
+        DisplayStateChanged?.Invoke();
     }
 
-    private bool DetectFullscreenOnSameMonitor()
+    private (bool IsFullscreen, bool IsMaximized) DetectForegroundWindowState()
     {
         IntPtr fg = GetForegroundWindow();
-        if (fg == IntPtr.Zero || fg == _selfHwnd) return false;
+        if (fg == IntPtr.Zero || fg == _selfHwnd) return (false, false);
         IntPtr root = GetAncestor(fg, 2 /* GA_ROOT */);
         if (root != IntPtr.Zero) fg = root;
-        if (fg == _selfHwnd) return false;
-        if (fg == GetDesktopWindow() || fg == GetShellWindow()) return false;
-        if (!IsWindowVisible(fg) || IsIconic(fg)) return false;
+        if (fg == _selfHwnd) return (false, false);
+        if (fg == GetDesktopWindow() || fg == GetShellWindow()) return (false, false);
+        if (!IsWindowVisible(fg) || IsIconic(fg)) return (false, false);
 
         var className = new StringBuilder(64);
         if (GetClassName(fg, className, className.Capacity) > 0 &&
             IgnoredShellClasses.Contains(className.ToString()))
         {
-            return false;
+            return (false, false);
         }
 
         IntPtr fgMonitor = MonitorFromWindow(fg, MonitorDefaultToNearest);
-        if (fgMonitor == IntPtr.Zero) return false;
+        if (fgMonitor == IntPtr.Zero) return (false, false);
 
         if (_selfHwnd != IntPtr.Zero)
         {
             IntPtr selfMonitor = MonitorFromWindow(_selfHwnd, MonitorDefaultToNearest);
             if (selfMonitor != IntPtr.Zero && fgMonitor != selfMonitor)
             {
-                return false;
+                return (false, false);
             }
         }
 
-        if (IsZoomed(fg)) return true;
-
-        if (!GetWindowRect(fg, out var winRect)) return false;
+        bool maximized = IsZoomed(fg);
+        if (!GetWindowRect(fg, out var winRect)) return (false, maximized);
 
         var monInfo = new MonitorInfo { cbSize = Marshal.SizeOf<MonitorInfo>() };
-        if (!GetMonitorInfo(fgMonitor, ref monInfo)) return false;
+        if (!GetMonitorInfo(fgMonitor, ref monInfo)) return (false, maximized);
 
         var monRect = monInfo.rcMonitor;
-        return winRect.Left <= monRect.Left + 2
+        bool fullscreen = winRect.Left <= monRect.Left + 2
             && winRect.Top <= monRect.Top + 2
             && winRect.Right >= monRect.Right - 2
             && winRect.Bottom >= monRect.Bottom - 2;
+        return (fullscreen, maximized);
     }
 
     public void Dispose()

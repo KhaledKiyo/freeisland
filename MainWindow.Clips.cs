@@ -12,22 +12,31 @@ public partial class MainWindow
 {
     private ICollectionView? _clipsView;
 
+    private TextBox ClipsSearchBox => ClipsPanel.SearchBox;
+    private TextBlock ClipsSearchPlaceholder => ClipsPanel.SearchPlaceholder;
+    private Button ClearClipsSearchBtn => ClipsPanel.ClearSearchButton;
+    private TextBlock ClipsEmptyHint => ClipsPanel.EmptyHint;
+    private TextBlock ClipsStatusText => ClipsPanel.StatusText;
+
     private void LoadSavedClips()
     {
-        var saved = ClipStorageService.Load();
+        var saved = _services.Clips.Load();
         bool migratedLegacyClips = false;
+        var loaded = new List<ClipItem>(saved.Count);
         foreach (var clip in saved)
         {
             if (clip.CopiedAtUtc == default)
             {
-                _clipHistory.Add(clip with { CopiedAtUtc = DateTimeOffset.UtcNow });
+                loaded.Add(clip with { CopiedAtUtc = DateTimeOffset.UtcNow });
                 migratedLegacyClips = true;
             }
             else
             {
-                _clipHistory.Add(clip);
+                loaded.Add(clip);
             }
         }
+
+        _clipsViewModel.Load(loaded);
 
         _clipsView = CollectionViewSource.GetDefaultView(_clipHistory);
         _clipsView.Filter = FilterClipItem;
@@ -42,26 +51,19 @@ public partial class MainWindow
     {
         if (obj is not ClipItem clip) return false;
         var query = ClipsSearchBox?.Text?.Trim();
-        if (string.IsNullOrEmpty(query)) return true;
-        return clip.FullText.Contains(query, StringComparison.OrdinalIgnoreCase);
+        _clipsViewModel.SearchText = query ?? string.Empty;
+        return _clipsViewModel.MatchesSearch(clip);
     }
 
     private void OnClipboardTextCopied(string text)
     {
         if (!_settings.CaptureClipboardHistory) return;
+        if (text.Length > 100 * 1024)
+            text = text[..(100 * 1024)];
 
-        Dispatcher.Invoke(() =>
+        Dispatcher.BeginInvoke(() =>
         {
-            var existing = _clipHistory.FirstOrDefault(c => c.FullText == text);
-            bool wasPinned = existing?.IsPinned ?? false;
-            if (existing is not null)
-                _clipHistory.Remove(existing);
-
-            string preview = string.Join(" ", text.Split(['\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries));
-            int insertIndex = wasPinned ? 0 : _clipHistory.Count(c => c.IsPinned);
-            _clipHistory.Insert(insertIndex, new ClipItem(preview, text, wasPinned, DateTimeOffset.UtcNow));
-
-            SortAndTrimClips();
+            _clipsViewModel.Add(text, DateTimeOffset.UtcNow);
             UpdateClipsHeader();
             SaveClipHistory();
         });
@@ -69,21 +71,32 @@ public partial class MainWindow
 
     private bool SaveClipHistory()
     {
+        ClipItem[] snapshot = _clipHistory.ToArray();
+        _pendingClipSave = SaveClipSnapshotAsync(snapshot);
+        return true;
+    }
+
+    private async Task SaveClipSnapshotAsync(ClipItem[] snapshot)
+    {
         try
         {
-            ClipStorageService.Save(_clipHistory);
+            await _services.Clips.SaveAsync(snapshot);
             if (ClipsStatusText.Text == "Clipboard history couldn't be saved")
             {
                 ClipsStatusText.Text = "Click any clip to copy";
                 ClipsStatusText.ToolTip = null;
             }
-            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             ClipsStatusText.Text = "Clipboard history couldn't be saved";
             ClipsStatusText.ToolTip = ex.Message;
-            return false;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("Unexpected clipboard history save failure", ex);
+            ClipsStatusText.Text = "Clipboard history couldn't be saved";
+            ClipsStatusText.ToolTip = ex.Message;
         }
     }
 
@@ -122,6 +135,7 @@ public partial class MainWindow
     private void ClipsSearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         var hasQuery = !string.IsNullOrEmpty(ClipsSearchBox.Text);
+        _clipsViewModel.SearchText = ClipsSearchBox.Text;
         ClipsSearchPlaceholder.Visibility = hasQuery ? Visibility.Collapsed : Visibility.Visible;
         ClearClipsSearchBtn.Visibility = hasQuery ? Visibility.Visible : Visibility.Collapsed;
         _clipsView?.Refresh();
@@ -138,25 +152,8 @@ public partial class MainWindow
         e.Handled = true;
         if (sender is not FrameworkElement { Tag: string text }) return;
 
-        int idx = -1;
-        for (int i = 0; i < _clipHistory.Count; i++)
-        {
-            if (_clipHistory[i].FullText == text)
-            {
-                idx = i;
-                break;
-            }
-        }
-        if (idx < 0) return;
-
-        var current = _clipHistory[idx];
-        var updated = current with { IsPinned = !current.IsPinned };
-        _clipHistory.RemoveAt(idx);
-
-        int targetIndex = updated.IsPinned ? 0 : _clipHistory.Count(c => c.IsPinned);
-        _clipHistory.Insert(targetIndex, updated);
-
-        SortAndTrimClips();
+        if (!_clipHistory.Any(clip => clip.FullText == text)) return;
+        _clipsViewModel.TogglePin(text);
         UpdateClipsHeader();
         SaveClipHistory();
     }
@@ -166,10 +163,9 @@ public partial class MainWindow
         e.Handled = true;
         if (sender is not FrameworkElement { Tag: string text }) return;
 
-        var item = _clipHistory.FirstOrDefault(c => c.FullText == text);
-        if (item is not null)
+        if (_clipHistory.Any(clip => clip.FullText == text))
         {
-            _clipHistory.Remove(item);
+            _clipsViewModel.Remove(text);
             UpdateClipsHeader();
             SaveClipHistory();
         }
@@ -177,11 +173,7 @@ public partial class MainWindow
 
     private void ClearClipsBtn_Click(object sender, RoutedEventArgs e)
     {
-        for (int i = _clipHistory.Count - 1; i >= 0; i--)
-        {
-            if (!_clipHistory[i].IsPinned)
-                _clipHistory.RemoveAt(i);
-        }
+        _clipsViewModel.ClearUnpinned();
         UpdateClipsHeader();
         SaveClipHistory();
     }
@@ -203,7 +195,7 @@ public partial class MainWindow
     private void ClearAllConfirmBtn_Click(object sender, RoutedEventArgs e)
     {
         CloseClearAllConfirmation();
-        _clipHistory.Clear();
+        _clipsViewModel.ClearAll();
         UpdateClipsHeader();
         SaveClipHistory();
     }
@@ -216,25 +208,12 @@ public partial class MainWindow
 
     private void SortAndTrimClips()
     {
-        while (_clipHistory.Count > 15)
-        {
-            int lastUnpinned = -1;
-            for (int i = _clipHistory.Count - 1; i >= 0; i--)
-            {
-                if (!_clipHistory[i].IsPinned)
-                {
-                    lastUnpinned = i;
-                    break;
-                }
-            }
-            if (lastUnpinned < 0) break;
-            _clipHistory.RemoveAt(lastUnpinned);
-        }
+        _clipsViewModel.Load(_clipHistory);
     }
 
     private void UpdateClipsHeader()
     {
-        bool hasAny = _clipHistory.Count > 0;
+        bool hasAny = _clipsViewModel.HasItems;
         bool hasVisible = _clipsView is null ? hasAny : !_clipsView.IsEmpty;
         ClipsEmptyHint.Text = hasAny && !hasVisible
             ? "No matching clips"

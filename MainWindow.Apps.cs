@@ -88,11 +88,14 @@ public partial class MainWindow
         void SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
     }
 
-    private void LoadPinnedApps()
+    private async Task LoadPinnedAppsAsync()
     {
-        foreach (var app in AppShortcutService.Load())
+        var apps = await Task.Run(() => _services.Apps.Load()
+            .Select(app => new PinnedAppViewItem(app.Name, app.ExecutablePath, ExtractAppIcon(app.ExecutablePath)))
+            .ToArray());
+        foreach (var app in apps)
         {
-            _pinnedApps.Add(new PinnedAppViewItem(app.Name, app.ExecutablePath, ExtractAppIcon(app.ExecutablePath)));
+            _pinnedApps.Add(app);
         }
         UpdateAppsHeader();
     }
@@ -113,7 +116,7 @@ public partial class MainWindow
 
     private void SavePinnedApps()
     {
-        AppShortcutService.Save(_pinnedApps.Select(a => new PinnedAppItem(a.Name, a.ExecutablePath)));
+        _services.Apps.Save(_pinnedApps.Select(a => new PinnedAppItem(a.Name, a.ExecutablePath)));
     }
 
     private static ImageSource? ExtractAppIcon(string path)
@@ -303,14 +306,14 @@ public partial class MainWindow
         _draggingAppPath = null;
         if (sender is not FrameworkElement { Tag: string path }) return;
 
-        SetExpanded(false);
         try
         {
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            SetExpanded(false);
         }
-        catch
+        catch (Exception ex)
         {
-            // Ignore launch errors for missing targets
+            MessageBox.Show(this, $"Could not launch {Path.GetFileName(path)}: {ex.Message}", "FreeIsland", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -353,7 +356,13 @@ public partial class MainWindow
         e.Handled = true;
         if (sender is FrameworkElement { Tag: string path })
         {
-            UnpinApp(path);
+            var result = MessageBox.Show(
+                this,
+                $"Unpin {Path.GetFileNameWithoutExtension(path)}?",
+                "Unpin app",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            if (result == MessageBoxResult.Yes) UnpinApp(path);
         }
     }
 
@@ -379,6 +388,15 @@ public partial class MainWindow
 
     private void ClearAppsBtn_Click(object sender, RoutedEventArgs e)
     {
+        if (_pinnedApps.Count == 0) return;
+        var result = MessageBox.Show(
+            this,
+            "Remove all pinned apps?",
+            "Clear pinned apps",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (result != MessageBoxResult.Yes) return;
+
         _pinnedApps.Clear();
         SavePinnedApps();
         UpdateAppsHeader();
@@ -419,7 +437,8 @@ public partial class MainWindow
 
         foreach (var path in paths)
         {
-            PinApp(path);
+            if (IsAppShortcutFile(path) && File.Exists(path))
+                PinApp(path);
         }
         e.Handled = true;
     }

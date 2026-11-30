@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace FreeIsland.Services;
 
@@ -11,6 +12,7 @@ public sealed class AppSettings
     public bool ExpandOnHover { get; set; } = true;
     public bool DynamicColor { get; set; } = true;
     public bool AutoHideFullscreen { get; set; } = true;
+    public bool AutoHideMaximized { get; set; } = true;
     public string MonitorDeviceName { get; set; } = string.Empty;
     public string AccentHex { get; set; } = "#FFFFFF";
     public bool BadgeTime { get; set; }
@@ -24,6 +26,7 @@ public sealed class AppSettings
     public bool CaptureClipboardHistory { get; set; }
     public int ClipboardHistoryRetentionDays { get; set; }
     public bool ReduceMotion { get; set; }
+    public string HotkeyKey { get; set; } = "I";
 }
 
 public static class SettingsService
@@ -45,7 +48,7 @@ public static class SettingsService
 
         try
         {
-            return DeserializeSettings(File.ReadAllText(path));
+            return Sanitize(DeserializeSettings(File.ReadAllText(path)));
         }
         catch (Exception primaryError) when (IsSettingsReadError(primaryError))
         {
@@ -55,7 +58,7 @@ public static class SettingsService
                 if (File.Exists(backupPath))
                 {
                     string backupJson = File.ReadAllText(backupPath);
-                    var recovered = DeserializeSettings(backupJson);
+                    var recovered = Sanitize(DeserializeSettings(backupJson));
                     try
                     {
                         AtomicFileStorage.WriteAllText(path, backupJson);
@@ -92,6 +95,28 @@ public static class SettingsService
     private static AppSettings DeserializeSettings(string json) =>
         JsonSerializer.Deserialize<AppSettings>(json)
         ?? throw new JsonException("The settings file did not contain a settings object.");
+
+    private static AppSettings Sanitize(AppSettings settings)
+    {
+        var defaults = new AppSettings();
+        settings.CompactWidth = double.IsFinite(settings.CompactWidth)
+            ? Math.Clamp(settings.CompactWidth, 100, 280)
+            : defaults.CompactWidth;
+        settings.Opacity = double.IsFinite(settings.Opacity)
+            ? Math.Clamp(settings.Opacity, 0.8, 1.0)
+            : defaults.Opacity;
+        settings.CollapseDelayMs = Math.Clamp(settings.CollapseDelayMs, 120, 1200);
+        settings.ClipboardHistoryRetentionDays = Math.Clamp(settings.ClipboardHistoryRetentionDays, 0, 3650);
+        string accentHex = settings.AccentHex ?? string.Empty;
+        settings.AccentHex = Regex.IsMatch(accentHex, "^#[0-9A-Fa-f]{6}$")
+            ? accentHex
+            : defaults.AccentHex;
+        if (settings.MonitorDeviceName is null)
+            settings.MonitorDeviceName = string.Empty;
+        string hotkeyKey = settings.HotkeyKey?.Trim().ToUpperInvariant() ?? string.Empty;
+        settings.HotkeyKey = hotkeyKey is "I" or "J" or "K" ? hotkeyKey : defaults.HotkeyKey;
+        return settings;
+    }
 
     private static bool IsSettingsReadError(Exception error) =>
         error is IOException or UnauthorizedAccessException or JsonException;

@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using FreeIsland.Services;
+using FreeIsland.Core.Markdown;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 
 namespace FreeIsland;
@@ -11,19 +12,35 @@ namespace FreeIsland;
 public partial class MainWindow
 {
     private bool _loadingNotes;
-    private bool _notesPreviewMode;
-    private bool _notesSavePending;
+    private TextBox NotesTextBox => NotesPanel.Editor;
+    private FlowDocumentScrollViewer NotesPreviewViewer => NotesPanel.Preview;
+    private FrameworkElement NotesFormatBar => NotesPanel.FormatBar;
+    private TextBlock NotesStatsText => NotesPanel.StatsText;
+    private Button NotesEditModeBtn => NotesPanel.EditModeButton;
+    private Button NotesPreviewModeBtn => NotesPanel.PreviewModeButton;
+    private Button CopyNotesBtn => NotesPanel.CopyButton;
+    private bool _notesPreviewMode
+    {
+        get => _notesViewModel.IsPreviewMode;
+        set => _notesViewModel.IsPreviewMode = value;
+    }
+    private bool _notesSavePending => _notesViewModel.IsDirty;
+    private bool _notesSaveInProgress => _notesViewModel.IsSaving;
 
     private void LoadNotes()
     {
         _loadingNotes = true;
-        NotesTextBox.Text = NotesService.Load();
+        _notesViewModel.Load();
+        NotesTextBox.Text = _notesViewModel.Text;
         _loadingNotes = false;
         UpdateNotesStats();
     }
 
     private void FocusTextInput(System.Windows.Controls.TextBox box, bool moveCaretToEnd = false)
     {
+        IntPtr foreground = WindowHelper.GetForegroundWindowHandle();
+        if (!IsActive && foreground != IntPtr.Zero)
+            _previousForegroundWindow = foreground;
         WindowHelper.SetNoActivate(this, false);
         Activate();
         box.Focus();
@@ -56,7 +73,8 @@ public partial class MainWindow
     private void NotesTextBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_loadingNotes || !IsLoaded) return;
-        _notesSavePending = true;
+        _notesViewModel.Text = NotesTextBox.Text;
+        _notesViewModel.MarkDirty();
         _notesSaveTimer.Stop();
         _notesSaveTimer.Start();
         UpdateNotesStats(saved: false);
@@ -65,19 +83,18 @@ public partial class MainWindow
     private bool SavePendingNotes()
     {
         _notesSaveTimer.Stop();
-        if (!_notesSavePending) return true;
+        if (!_notesViewModel.IsDirty) return true;
 
         try
         {
-            NotesService.Save(NotesTextBox.Text);
-            _notesSavePending = false;
+            _notesViewModel.SavePending();
             NotesStatsText.ToolTip = null;
             UpdateNotesStats();
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _notesSavePending = true;
+            _notesViewModel.SaveError = ex.Message;
             UpdateNotesStats(saved: false);
             NotesStatsText.Text = NotesStatsText.Text.Replace("Saving...", "Save failed", StringComparison.Ordinal);
             NotesStatsText.ToolTip = ex.Message;
@@ -85,16 +102,48 @@ public partial class MainWindow
         }
     }
 
+    private async void SavePendingNotesBackground()
+    {
+        _notesSaveTimer.Stop();
+        if (!_notesSavePending || _notesSaveInProgress) return;
+
+        try
+        {
+            await _notesViewModel.SavePendingAsync();
+            if (!_notesViewModel.IsDirty)
+            {
+                NotesStatsText.ToolTip = null;
+                UpdateNotesStats();
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _notesViewModel.SaveError = ex.Message;
+            UpdateNotesStats(saved: false);
+            NotesStatsText.Text = NotesStatsText.Text.Replace("Saving...", "Save failed", StringComparison.Ordinal);
+            NotesStatsText.ToolTip = ex.Message;
+        }
+        finally
+        {
+            if (_notesSavePending && NotesTextBox.IsKeyboardFocusWithin)
+                _notesSaveTimer.Start();
+            if (_closeAfterNotesSave)
+            {
+                _closeAfterNotesSave = false;
+                _ = Dispatcher.BeginInvoke(new Action(Close));
+            }
+        }
+    }
+
     private void NotesTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
+        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None && NotesTextBox.SelectionLength == 0)
         {
             var smart = MarkdownService.TryHandleSmartEnter(NotesTextBox.Text, NotesTextBox.CaretIndex);
             if (smart is { } result)
             {
                 e.Handled = true;
-                NotesTextBox.Text = result.NewText;
-                NotesTextBox.CaretIndex = result.NewCaretIndex;
+                ReplaceNotesTextUndoably(result.NewText, result.NewCaretIndex);
                 return;
             }
         }
@@ -140,23 +189,16 @@ public partial class MainWindow
         FocusTextInput(NotesTextBox);
         int start = NotesTextBox.SelectionStart;
         int len = NotesTextBox.SelectionLength;
-        string selected = NotesTextBox.SelectedText;
-
-        string replacement = $"{marker}{selected}{marker}";
-        NotesTextBox.Text = NotesTextBox.Text.Remove(start, len).Insert(start, replacement);
-        NotesTextBox.CaretIndex = len == 0 ? start + marker.Length : start + replacement.Length;
+        var result = _notesViewModel.WrapSelection(start, len, marker);
+        ReplaceNotesTextUndoably(result.Text, result.CaretIndex);
     }
 
     private void PrefixCurrentNotesLine(string prefix)
     {
         FocusTextInput(NotesTextBox);
-        string text = NotesTextBox.Text;
         int caret = NotesTextBox.CaretIndex;
-        int lineStart = text.LastIndexOf('\n', Math.Max(0, caret - 1));
-        lineStart = lineStart < 0 ? 0 : lineStart + 1;
-
-        NotesTextBox.Text = text.Insert(lineStart, prefix);
-        NotesTextBox.CaretIndex = caret + prefix.Length;
+        var result = _notesViewModel.PrefixLine(caret, prefix);
+        ReplaceNotesTextUndoably(result.Text, result.CaretIndex);
     }
 
     private void NotesEditModeBtn_Click(object sender, RoutedEventArgs e) => SetNotesMode(preview: false);
@@ -190,7 +232,7 @@ public partial class MainWindow
 
     private void RefreshMarkdownPreview()
     {
-        NotesPreviewViewer.Document = MarkdownRenderer.Render(NotesTextBox.Text, OnPreviewChecklistToggled);
+        NotesPreviewViewer.Document = MarkdownRenderer.Render(_notesViewModel.Text, OnPreviewChecklistToggled);
     }
 
     private void OnPreviewChecklistToggled(int lineIndex)
@@ -198,11 +240,31 @@ public partial class MainWindow
         string updated = MarkdownService.ToggleChecklistLine(NotesTextBox.Text, lineIndex);
         if (updated == NotesTextBox.Text) return;
 
-        NotesTextBox.Text = updated;
+        ReplaceNotesTextUndoably(updated, NotesTextBox.CaretIndex);
         if (_notesPreviewMode)
         {
             RefreshMarkdownPreview();
         }
+    }
+
+    private void ReplaceNotesTextUndoably(string updated, int caretIndex)
+    {
+        string current = NotesTextBox.Text;
+        int prefixLength = 0;
+        while (prefixLength < current.Length && prefixLength < updated.Length &&
+               current[prefixLength] == updated[prefixLength])
+            prefixLength++;
+
+        int suffixLength = 0;
+        while (suffixLength < current.Length - prefixLength && suffixLength < updated.Length - prefixLength &&
+               current[current.Length - suffixLength - 1] == updated[updated.Length - suffixLength - 1])
+            suffixLength++;
+
+        int removedLength = current.Length - prefixLength - suffixLength;
+        string inserted = updated.Substring(prefixLength, updated.Length - prefixLength - suffixLength);
+        NotesTextBox.Select(prefixLength, removedLength);
+        NotesTextBox.SelectedText = inserted;
+        NotesTextBox.CaretIndex = Math.Clamp(caretIndex, 0, NotesTextBox.Text.Length);
     }
 
     private async void CopyNotesBtn_Click(object sender, RoutedEventArgs e)
@@ -218,6 +280,21 @@ public partial class MainWindow
 
     private void ClearNotesBtn_Click(object sender, RoutedEventArgs e)
     {
+        if (string.IsNullOrWhiteSpace(NotesTextBox.Text)) return;
+        _isDialogOpen = true;
+        NotesClearConfirmationOverlay.Visibility = Visibility.Visible;
+        NotesClearCancelBtn.Focus();
+    }
+
+    private void NotesClearCancelBtn_Click(object sender, RoutedEventArgs e)
+    {
+        CloseNotesClearConfirmation();
+    }
+
+    private void NotesClearConfirmBtn_Click(object sender, RoutedEventArgs e)
+    {
+        CloseNotesClearConfirmation();
+
         NotesTextBox.Clear();
         SavePendingNotes();
         if (_notesPreviewMode)
@@ -226,9 +303,17 @@ public partial class MainWindow
         }
     }
 
+    private void CloseNotesClearConfirmation()
+    {
+        NotesClearConfirmationOverlay.Visibility = Visibility.Collapsed;
+        _isDialogOpen = false;
+    }
+
     private void UpdateNotesStats(bool saved = true)
     {
-        var (chars, lines) = CountNoteStats(NotesTextBox.Text);
+        _notesViewModel.Text = NotesTextBox.Text;
+        var chars = _notesViewModel.CharacterCount;
+        var lines = _notesViewModel.LineCount;
         string charLabel = chars == 1 ? "char" : "chars";
         string lineLabel = lines == 1 ? "line" : "lines";
         NotesStatsText.Text = $"{chars} {charLabel} · {lines} {lineLabel} · {(saved ? "Auto-saved" : "Saving...")}";

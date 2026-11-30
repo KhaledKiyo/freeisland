@@ -6,6 +6,20 @@ All notable changes to FreeIsland are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-11-30
+
+### Added
+- Independent auto-hide for maximized foreground apps on the island's monitor, with a Settings toggle and a default-on behavior.
+- A platform-independent Core project for tab/presentation state, clip-history rules, notes behavior, and media-session selection policy.
+- Separate Clips and Notes controls and view models, dependency-injected application services, and Windows CI checks.
+
+### Fixed
+- Clips and Notes content now occupies its own grid row instead of overlapping each feature's toolbar.
+- Maximized-window state changes now update the island notch without requiring a fullscreen-sized window.
+
+### Changed
+- Updated project and release documentation version metadata to 1.2.1.
+
 ## [1.2.0] - 2026-11-30
 
 ### Added
@@ -50,7 +64,8 @@ Initial release.
 - Multi-monitor positioning.
 - Persistent appearance and behavior settings.
 
-[Unreleased]: ../../compare/v1.2.0...HEAD
+[Unreleased]: ../../compare/v1.2.1...HEAD
+[1.2.1]: ../../releases/tag/v1.2.1
 [1.2.0]: ../../releases/tag/v1.2.0
 [1.1.0]: ../../releases/tag/v1.1.0
 [1.0.0]: ../../releases/tag/v1.0.0

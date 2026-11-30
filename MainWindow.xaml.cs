@@ -31,11 +31,6 @@ public sealed record ShelfFileItem(
 {
     public string TooltipText => $"{FileName}\n{Subtitle}\n{FullPath}";
 }
-public sealed record ClipItem(
-    string Preview,
-    string FullText,
-    bool IsPinned = false,
-    DateTimeOffset CopiedAtUtc = default);
 
     internal enum OsdIconKind
     {
@@ -59,16 +54,19 @@ public partial class MainWindow : Window
     private const double WaveFrequency = 0.24;
     private const double WavePeriod = Math.PI * 2 / WaveFrequency;
     private const int WmDpiChanged = 0x02E0;
+    private const int WmDeviceChange = 0x0219;
 
-    private readonly MediaService _mediaService = new();
-    private readonly AudioService _audioService = new();
-    private readonly BrightnessService _brightnessService = new();
-    private readonly ClipboardService _clipboardService = new();
-    private readonly FullscreenService _fullscreenService = new();
-    private readonly LockKeyService _lockKeyService = new();
-    private readonly HotkeyService _hotkeyService = new();
-    private readonly SpeedTestService _speedTestService = new();
+    private readonly IApplicationServices _services;
+    private readonly IMediaSessionService _mediaService;
+    private readonly IAudioController _audioService;
+    private readonly IBrightnessController _brightnessService;
+    private readonly IClipboardMonitor _clipboardService;
+    private readonly IFullscreenMonitor _fullscreenService;
+    private readonly ILockKeyMonitor _lockKeyService;
+    private readonly IGlobalHotkey _hotkeyService;
+    private readonly ISpeedTestRunner _speedTestService;
     private readonly DispatcherTimer _collapseTimer;
+    private readonly DispatcherTimer _hoverExpandTimer;
     private readonly DispatcherTimer _focusTimer;
     private readonly DispatcherTimer _equalizerTimer;
     private readonly DispatcherTimer _systemStatusTimer;
@@ -77,15 +75,17 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _badgeTimer;
     private readonly DispatcherTimer _notesSaveTimer;
     private readonly DispatcherTimer _clipRetentionTimer;
+    private readonly DispatcherTimer _audioDeviceRefreshTimer;
 
     private readonly ObservableCollection<ShelfFileItem> _shelfFiles = [];
-    private readonly ObservableCollection<ClipItem> _clipHistory = [];
+    private readonly ClipsViewModel _clipsViewModel = new();
+    private readonly NotesViewModel _notesViewModel;
+    private ObservableCollection<ClipItem> _clipHistory => _clipsViewModel.Items;
     private readonly ObservableCollection<PinnedAppViewItem> _pinnedApps = [];
     private readonly System.Windows.Controls.Button[] _tabButtons;
     private readonly FrameworkElement[] _tabPanels;
     private readonly TranslateTransform[] _tabSlideTransforms;
     private readonly TranslateTransform _compactBadgeTransform;
-    private readonly ScaleTransform _islandScaleTransform;
     private readonly TranslateTransform _wavePhaseTransform = new();
     private readonly TranslateTransform _waveThumbTransform = new();
     private readonly RectangleGeometry _wavePlayedClip = new();
@@ -94,7 +94,18 @@ public partial class MainWindow : Window
     private readonly AppSettings _settings;
 
     private Point _dragStartPoint;
-    private bool _isExpanded;
+    private IslandPresentationState _islandPresentation;
+    private bool _isExpanded => _islandPresentation.IsExpanded;
+    private bool _isFullscreenCompact => _islandPresentation.IsFullscreenCompact;
+    private bool _osdActive => _islandPresentation.IsOsdActive;
+
+    private bool TransitionPresentation(Func<IslandPresentationState, IslandPresentationState> transition)
+    {
+        var next = transition(_islandPresentation);
+        if (next == _islandPresentation) return false;
+        _islandPresentation = next;
+        return true;
+    }
     private bool _isDraggingOver;
     private bool _isDraggingApp;
     private bool _isDialogOpen;
@@ -102,7 +113,6 @@ public partial class MainWindow : Window
     private bool _updatingBrightnessFromOs;
     private bool _updatingAudioOutputSelection;
     private SettingsWindow? _settingsWindow;
-    private bool _isFullscreenCompact;
     private bool _isWaveSeeking;
     private bool _isWaveHovered;
     private TimeSpan _waveSeekPreviewPosition;
@@ -120,21 +130,28 @@ public partial class MainWindow : Window
     private bool _lastPowerLineOnline;
     private MediaInfo? _pendingMediaInfo;
     private bool _mediaUpdateScheduled;
-    private bool _osdActive;
     private string _osdText = string.Empty;
-    private int _currentTabIndex;
+    private TabId _currentTab = TabId.Media;
 
     private TimeSpan _focusRemaining = TimeSpan.FromMinutes(25);
+    private DateTimeOffset _focusDeadlineUtc;
     private int _focusPresetMinutes = 25;
     private bool _focusRunning;
+    private int _systemStatusRefreshVersion;
     private int _currentVolume = 100;
     private int _currentBrightness = 100;
     private bool _isMuted;
+    private IntPtr _previousForegroundWindow;
+    private Task _pendingClipSave = Task.CompletedTask;
+    private bool _closeAfterClipSave;
+    private bool _closeAfterNotesSave;
 
     // Media timeline state
     private TimeSpan _mediaPosition = TimeSpan.Zero;
     private TimeSpan _mediaDuration = TimeSpan.Zero;
     private DateTimeOffset _mediaUpdated = DateTimeOffset.UtcNow;
+    private double _mediaPlaybackRate = 1.0;
+    private string? _currentMediaArtIdentity;
     private bool _mediaIsPlaying;
     private double _equalizerPhase;
     private readonly double[] _equalizerLevels = new double[12];
@@ -144,13 +161,20 @@ public partial class MainWindow : Window
     private Color? _currentDominantColor;
     private double _monitorBaseTop;
 
-    public MainWindow()
+    public MainWindow(IApplicationServices services)
     {
+        _services = services;
+        _mediaService = services.Media;
+        _audioService = services.Audio;
+        _brightnessService = services.Brightness;
+        _clipboardService = services.Clipboard;
+        _fullscreenService = services.Fullscreen;
+        _lockKeyService = services.LockKeys;
+        _hotkeyService = services.Hotkey;
+        _speedTestService = services.SpeedTest;
+        _notesViewModel = new NotesViewModel(services.Notes);
         InitializeComponent();
 
-        _islandScaleTransform = new ScaleTransform();
-        IslandBorder.RenderTransform = _islandScaleTransform;
-        IslandBorder.RenderTransformOrigin = new Point(0.5, 0);
         WaveTrackClipHost.Clip = _waveTrackClip;
         WavePlayedClipHost.Clip = _wavePlayedClip;
         WavePlayedPath.RenderTransform = _wavePhaseTransform;
@@ -169,7 +193,29 @@ public partial class MainWindow : Window
         CompactBadgeText.RenderTransform = _compactBadgeTransform;
         _settings = SettingsService.Load();
         ShelfItemsControl.ItemsSource = _shelfFiles;
-        ClipsItemsControl.ItemsSource = _clipHistory;
+        ClipsPanel.DataContext = _clipsViewModel;
+        NotesPanel.DataContext = _notesViewModel;
+        ClipsPanel.ItemSelected += ClipItem_MouseLeftButtonDown;
+        ClipsPanel.CopyRequested += CopyClipItem_Click;
+        ClipsPanel.PinRequested += PinClipItem_Click;
+        ClipsPanel.RemoveRequested += RemoveClipItem_Click;
+        ClipsPanel.ClearUnpinnedRequested += ClearClipsBtn_Click;
+        ClipsPanel.ClearAllRequested += ClearAllClips_Click;
+        ClipsPanel.ClearSearchRequested += ClearClipsSearchBtn_Click;
+        ClipsPanel.SearchFocusRequested += ClipsSearchBox_PreviewMouseLeftButtonDown;
+        ClipsPanel.SearchLostFocus += ClipsSearchBox_LostFocus;
+        ClipsPanel.SearchTextChanged += ClipsSearchBox_TextChanged;
+        ClipsPanel.ListPreviewMouseWheel += ListScrollViewer_PreviewMouseWheel;
+        NotesPanel.PrefixFormatRequested += NotesPrefixFormat_Click;
+        NotesPanel.WrapFormatRequested += NotesWrapFormat_Click;
+        NotesPanel.EditModeRequested += NotesEditModeBtn_Click;
+        NotesPanel.PreviewModeRequested += NotesPreviewModeBtn_Click;
+        NotesPanel.CopyRequested += CopyNotesBtn_Click;
+        NotesPanel.ClearRequested += ClearNotesBtn_Click;
+        NotesPanel.EditorFocusRequested += NotesTextBox_PreviewMouseLeftButtonDown;
+        NotesPanel.EditorKeyDown += NotesTextBox_PreviewKeyDown;
+        NotesPanel.EditorLostFocus += NotesTextBox_LostFocus;
+        NotesPanel.EditorTextChanged += NotesTextBox_TextChanged;
         AppsItemsControl.ItemsSource = _pinnedApps;
 
         _collapseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(320) };
@@ -182,17 +228,37 @@ public partial class MainWindow : Window
             }
         };
 
+        _hoverExpandTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        _hoverExpandTimer.Tick += (_, _) =>
+        {
+            _hoverExpandTimer.Stop();
+            if (IslandBorder.IsMouseOver && _settings.ExpandOnHover)
+                SetExpanded(true);
+        };
+
         _focusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _focusTimer.Tick += FocusTimer_Tick;
 
         _systemStatusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
-        _systemStatusTimer.Tick += (_, _) => RefreshSystemStatus();
+        _systemStatusTimer.Tick += (_, _) =>
+        {
+            if (_isExpanded && _currentTab == TabId.System)
+                RefreshSystemStatus();
+        };
 
         _notesSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
-        _notesSaveTimer.Tick += (_, _) => SavePendingNotes();
+        _notesSaveTimer.Tick += (_, _) => SavePendingNotesBackground();
 
         _clipRetentionTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
         _clipRetentionTimer.Tick += (_, _) => ExpireOldClips();
+
+        _audioDeviceRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+        _audioDeviceRefreshTimer.Tick += (_, _) =>
+        {
+            _audioDeviceRefreshTimer.Stop();
+            _audioService.Initialize();
+            RefreshAudioOutputDevices();
+        };
 
         _waveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _waveTimer.Tick += (_, _) => RenderWaveProgress();
@@ -218,9 +284,10 @@ public partial class MainWindow : Window
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
         Closed += MainWindow_Closed;
+        Deactivated += MainWindow_Deactivated;
 
         ApplySettings();
-        SelectTab(0);
+        SelectTab(TabId.Media);
         UpdateTimerUi();
     }
 
@@ -233,7 +300,7 @@ public partial class MainWindow : Window
         _audioService.VolumeChanged += OnVolumeChanged;
         _brightnessService.BrightnessChanged += OnBrightnessChanged;
         _clipboardService.TextCopied += OnClipboardTextCopied;
-        _fullscreenService.FullscreenChanged += OnFullscreenChanged;
+        _fullscreenService.DisplayStateChanged += OnDisplayStateChanged;
         _lockKeyService.LockKeyChanged += OnLockKeyChanged;
         _hotkeyService.HotkeyPressed += ToggleFromHotkey;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
@@ -246,8 +313,8 @@ public partial class MainWindow : Window
 
         LoadSavedClips();
         LoadNotes();
-        LoadPinnedApps();
-        LoadShelfItems();
+        await LoadPinnedAppsAsync();
+        await LoadShelfItemsAsync();
         _audioService.Initialize();
         RefreshAudioOutputDevices();
         RefreshSystemStatus();
@@ -262,13 +329,15 @@ public partial class MainWindow : Window
         ApplyClipboardCaptureSetting();
         _fullscreenService.Initialize(this);
         _lockKeyService.Initialize();
-        _hotkeyService.Initialize(this);
+        _hotkeyService.Initialize(this, _settings.HotkeyKey);
+        _settingsWindow?.SetHotkeyWarning(_hotkeyService.RegistrationError);
         await _mediaService.InitializeAsync();
     }
 
     private void MainWindow_Closed(object? sender, EventArgs e)
     {
         _collapseTimer.Stop();
+        _hoverExpandTimer.Stop();
         _focusTimer.Stop();
         _systemStatusTimer.Stop();
         _waveTimer.Stop();
@@ -276,24 +345,40 @@ public partial class MainWindow : Window
         _osdTimer.Stop();
         _badgeTimer.Stop();
         _clipRetentionTimer.Stop();
+        _audioDeviceRefreshTimer.Stop();
         SavePendingNotes();
         StopEqualizer();
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _windowHwndSource?.RemoveHook(MainWindowWindowProc);
         _windowHwndSource = null;
-        _hotkeyService.Dispose();
-        _lockKeyService.Dispose();
-        _fullscreenService.Dispose();
-        _clipboardService.Dispose();
-        _brightnessService.Dispose();
-        _mediaService.Dispose();
-        _audioService.Dispose();
         DisposeSpeedTest();
     }
 
     private void MainWindow_Closing(object? sender, CancelEventArgs e)
     {
+        if (!_pendingClipSave.IsCompleted)
+        {
+            e.Cancel = true;
+            if (!_closeAfterClipSave)
+            {
+                _closeAfterClipSave = true;
+                _ = _pendingClipSave.ContinueWith(_ => Dispatcher.BeginInvoke(() =>
+                {
+                    _closeAfterClipSave = false;
+                    Close();
+                }));
+            }
+            return;
+        }
+
+        if (_notesSaveInProgress)
+        {
+            e.Cancel = true;
+            _closeAfterNotesSave = true;
+            return;
+        }
+
         if (SavePendingNotes()) return;
 
         var result = MessageBox.Show(
@@ -312,6 +397,12 @@ public partial class MainWindow : Window
         IntPtr lParam,
         ref bool handled)
     {
+        if (msg == WmDeviceChange)
+        {
+            _audioDeviceRefreshTimer.Stop();
+            _audioDeviceRefreshTimer.Start();
+        }
+
         if (msg == WmDpiChanged)
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
@@ -319,6 +410,7 @@ public partial class MainWindow : Window
                 if (!IsLoaded) return;
                 CenterAtTop();
                 _brightnessService.Refresh(new WindowInteropHelper(this).Handle);
+                _brightnessService.SetPollingEnabled(_isExpanded && _currentTab == TabId.System);
                 RefreshSystemControls();
                 UpdateFullscreenVisibility();
             });
@@ -339,8 +431,7 @@ public partial class MainWindow : Window
         {
             var bounds = targetScreen.Bounds;
             var workArea = targetScreen.WorkingArea;
-            var source = PresentationSource.FromVisual(this);
-            var transform = source?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+            var transform = GetTargetMonitorTransform(targetScreen);
             var topLeft = transform.Transform(new Point(bounds.Left, workArea.Top));
             var bottomRight = transform.Transform(new Point(bounds.Right, bounds.Bottom));
 
@@ -358,6 +449,32 @@ public partial class MainWindow : Window
         WindowHelper.EnsureTopMost(this);
     }
 
+    private static Matrix GetTargetMonitorTransform(System.Windows.Forms.Screen screen)
+    {
+        try
+        {
+            var bounds = screen.Bounds;
+            var monitorPoint = new MonitorNativePoint { X = bounds.Left + bounds.Width / 2, Y = bounds.Top + 1 };
+            IntPtr monitor = MonitorFromPoint(monitorPoint, 2);
+            int result = GetDpiForMonitor(monitor, 0, out uint dpiX, out uint dpiY);
+            if (result == 0 && dpiX > 0 && dpiY > 0)
+                return new Matrix(96.0 / dpiX, 0, 0, 96.0 / dpiY, 0, 0);
+        }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
+
+        return Matrix.Identity;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorNativePoint { public int X; public int Y; }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(MonitorNativePoint point, uint flags);
+
+    [DllImport("Shcore.dll")]
+    private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
     // =========================================================================
     // EXPAND / COLLAPSE ANIMATIONS
     // =========================================================================
@@ -366,7 +483,20 @@ public partial class MainWindow : Window
     {
         _collapseTimer.Stop();
         if (_settings.ExpandOnHover)
-            SetExpanded(true);
+        {
+            _hoverExpandTimer.Stop();
+            _hoverExpandTimer.Start();
+        }
+    }
+
+    private void MainWindow_Deactivated(object? sender, EventArgs e)
+    {
+        WindowHelper.SetNoActivate(this, true);
+        if (!_isDialogOpen && !_isDraggingOver && !_isDraggingApp)
+        {
+            _collapseTimer.Stop();
+            _collapseTimer.Start();
+        }
     }
 
     private bool IsInteracting() =>
@@ -374,10 +504,13 @@ public partial class MainWindow : Window
         || _isDraggingApp
         || _isDialogOpen
         || NotesTextBox.IsKeyboardFocusWithin
+        || ClipsSearchBox.IsKeyboardFocusWithin
+        || CustomTimerMinutesBox.IsKeyboardFocusWithin
         || Mouse.Captured is not null;
 
     private void IslandBorder_MouseLeave(object sender, MouseEventArgs e)
     {
+        _hoverExpandTimer.Stop();
         if (!IsInteracting())
             _collapseTimer.Start();
     }
@@ -395,7 +528,14 @@ public partial class MainWindow : Window
         if (!_isExpanded && e.ChangedButton == MouseButton.Middle)
         {
             e.Handled = true;
-            await _mediaService.TogglePlayPauseAsync();
+            try
+            {
+                await _mediaService.TogglePlayPauseAsync();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Write("Could not toggle media playback from the island", ex);
+            }
         }
     }
 
@@ -425,7 +565,7 @@ public partial class MainWindow : Window
             MediaTitleText,
             MediaTitleScrollTransform,
             _settings.ReduceMotion || !_isExpanded ||
-            _currentTabIndex != 0 ||
+            _currentTab != TabId.Media ||
             MediaPanel.Visibility != Visibility.Visible);
 
     private static void UpdateMarquee(
@@ -475,7 +615,7 @@ public partial class MainWindow : Window
 
     private void UpdateWaveTimerState()
     {
-        bool animateWave = !_settings.ReduceMotion && _isExpanded && _currentTabIndex == 0 && _mediaIsPlaying;
+        bool animateWave = !_settings.ReduceMotion && _isExpanded && _currentTab == TabId.Media && _mediaIsPlaying;
         if (animateWave)
         {
             _waveTimer.Start();
@@ -490,17 +630,17 @@ public partial class MainWindow : Window
 
     private void SetExpanded(bool expand)
     {
-        if (_isExpanded == expand) return;
+        if (_islandPresentation.IsExpanded == expand) return;
         int transitionVersion = ++_expandedTransitionVersion;
         bool expandedViewWasVisible = ExpandedView.Visibility == Visibility.Visible;
         double expandedViewOpacity = ExpandedView.Opacity;
         double expandedViewOffset = ExpandedSlideTransform.Y;
-        _isExpanded = expand;
+        TransitionPresentation(state => expand ? state.Expand() : state.Collapse());
 
         var ease = new QuinticEase { EasingMode = EasingMode.EaseOut };
         var sizeDuration = TimeSpan.FromMilliseconds(220);
 
-        var (tabWidth, tabHeight) = GetTabSize(_currentTabIndex);
+        var (tabWidth, tabHeight) = GetTabSize(_currentTab);
         bool collapseToNotch = _isFullscreenCompact && !_osdActive;
         double targetWidth = expand
             ? tabWidth
@@ -528,7 +668,7 @@ public partial class MainWindow : Window
             CompactView.Visibility = Visibility.Collapsed;
             CompactView.BeginAnimation(OpacityProperty, null);
             CompactView.Opacity = 1;
-            UpdateTabPanelVisibility(_currentTabIndex, _currentTabIndex);
+            UpdateTabPanelVisibility(_currentTab, _currentTab);
             ExpandedView.Visibility = Visibility.Visible;
             CompactTitleScrollTransform.BeginAnimation(TranslateTransform.XProperty, null);
             CompactTitleScrollTransform.X = 0;
@@ -562,14 +702,17 @@ public partial class MainWindow : Window
             {
                 RefreshSystemControls();
             }
-            if (_currentTabIndex == 3 && !_notesPreviewMode)
-            {
-                Dispatcher.BeginInvoke(DispatcherPriority.Input, () => FocusTextInput(NotesTextBox, moveCaretToEnd: true));
-            }
+            _brightnessService.SetPollingEnabled(_currentTab == TabId.System);
         }
         else
         {
+            if (_previousForegroundWindow != IntPtr.Zero)
+            {
+                WindowHelper.RestoreForegroundWindow(_previousForegroundWindow);
+                _previousForegroundWindow = IntPtr.Zero;
+            }
             WindowHelper.SetNoActivate(this, true);
+            _brightnessService.SetPollingEnabled(false);
             _waveTimer.Stop();
             StopWavePhaseAnimation();
             UpdateCompactAdaptiveLayout();
@@ -706,45 +849,38 @@ public partial class MainWindow : Window
         Action? onCompleted = null)
     {
         int transitionVersion = ++_islandSizeTransitionVersion;
-        double currentWidth = IslandBorder.ActualWidth * _islandScaleTransform.ScaleX;
-        double currentHeight = IslandBorder.ActualHeight * _islandScaleTransform.ScaleY;
+        double currentWidth = IslandBorder.ActualWidth;
+        double currentHeight = IslandBorder.ActualHeight;
         if (currentWidth <= 0) currentWidth = IslandBorder.Width;
         if (currentHeight <= 0) currentHeight = IslandBorder.Height;
 
         IslandBorder.BeginAnimation(WidthProperty, null);
         IslandBorder.BeginAnimation(HeightProperty, null);
-        _islandScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        _islandScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        IslandBorder.Width = width;
-        IslandBorder.Height = height;
+        IslandBorder.Width = currentWidth;
+        IslandBorder.Height = currentHeight;
 
         if (_settings.ReduceMotion || width <= 0 || height <= 0)
         {
-            _islandScaleTransform.ScaleX = 1;
-            _islandScaleTransform.ScaleY = 1;
+            IslandBorder.Width = width;
+            IslandBorder.Height = height;
             onCompleted?.Invoke();
             return;
         }
 
-        double fromX = Math.Max(currentWidth / width, 0.01);
-        double fromY = Math.Max(currentHeight / height, 0.01);
-        _islandScaleTransform.ScaleX = fromX;
-        _islandScaleTransform.ScaleY = fromY;
-
-        var scaleX = new DoubleAnimation(fromX, 1, duration) { EasingFunction = easing };
-        scaleX.Completed += (_, _) =>
+        var widthAnimation = new DoubleAnimation(currentWidth, width, duration) { EasingFunction = easing };
+        widthAnimation.Completed += (_, _) =>
         {
             if (transitionVersion != _islandSizeTransitionVersion) return;
-            _islandScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-            _islandScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-            _islandScaleTransform.ScaleX = 1;
-            _islandScaleTransform.ScaleY = 1;
+            IslandBorder.BeginAnimation(WidthProperty, null);
+            IslandBorder.BeginAnimation(HeightProperty, null);
+            IslandBorder.Width = width;
+            IslandBorder.Height = height;
             onCompleted?.Invoke();
         };
-        _islandScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, scaleX);
-        _islandScaleTransform.BeginAnimation(
-            ScaleTransform.ScaleYProperty,
-            new DoubleAnimation(fromY, 1, duration) { EasingFunction = easing });
+        IslandBorder.BeginAnimation(WidthProperty, widthAnimation);
+        IslandBorder.BeginAnimation(
+            HeightProperty,
+            new DoubleAnimation(currentHeight, height, duration) { EasingFunction = easing });
     }
 
     private void SetIslandSizeImmediately(double width, double height)
@@ -752,53 +888,51 @@ public partial class MainWindow : Window
         _islandSizeTransitionVersion++;
         IslandBorder.BeginAnimation(WidthProperty, null);
         IslandBorder.BeginAnimation(HeightProperty, null);
-        _islandScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        _islandScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
         IslandBorder.Width = width;
         IslandBorder.Height = height;
-        _islandScaleTransform.ScaleX = 1;
-        _islandScaleTransform.ScaleY = 1;
     }
 
     // =========================================================================
     // TABS
     // =========================================================================
 
-    private static (double Width, double Height) GetTabSize(int index) => index switch
+    private static (double Width, double Height) GetTabSize(TabId tab) => tab switch
     {
-        0 => (420, 176), // Media
-        1 => (446, 248), // Shelf
-        2 => (424, 300), // Clips
-        3 => (432, 275), // Notes
-        4 => (444, 220), // Apps
-        5 => (420, 210), // System
-        6 => (424, 186), // Speed
+        TabId.Media => (420, 176),
+        TabId.Shelf => (446, 248),
+        TabId.Clips => (424, 300),
+        TabId.Notes => (432, 275),
+        TabId.Apps => (444, 220),
+        TabId.System => (420, 210),
+        TabId.Speed => (424, 186),
         _ => (420, 182)
     };
 
-    private void SelectTab(int index)
+    private void SelectTab(TabId tab)
     {
-        int previousIndex = _currentTabIndex;
-        _currentTabIndex = index;
+        TabId previousTab = _currentTab;
+        int index = (int)tab;
+        _currentTab = tab;
         UpdateWaveTimerState();
+        _brightnessService.SetPollingEnabled(_isExpanded && tab == TabId.System);
 
         if (_isExpanded)
         {
-            var (tabWidth, tabHeight) = GetTabSize(index);
+            var (tabWidth, tabHeight) = GetTabSize(tab);
             SetIslandSizeImmediately(tabWidth, tabHeight);
         }
 
-        UpdateTabPanelVisibility(previousIndex, index);
+        UpdateTabPanelVisibility(previousTab, tab);
 
-        if (index == 5 && IsLoaded)
+        if (tab == TabId.System && IsLoaded)
         {
             RefreshSystemControls();
         }
-        if (index == 3 && _isExpanded && !_notesPreviewMode)
+        if (tab == TabId.Notes && _isExpanded && !_notesPreviewMode)
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Input, () => FocusTextInput(NotesTextBox, moveCaretToEnd: true));
         }
-        else if (index != 3 && IsLoaded)
+        else if (tab != TabId.Notes && IsLoaded)
         {
             WindowHelper.SetNoActivate(this, true);
         }
@@ -818,7 +952,7 @@ public partial class MainWindow : Window
             _tabButtons[i].FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Medium;
         }
 
-        if (_isExpanded && index == 0)
+        if (_isExpanded && tab == TabId.Media)
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, UpdateMediaTitleMarquee);
         else
         {
@@ -829,8 +963,10 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => GetActiveTabButton().BringIntoView());
     }
 
-    private void UpdateTabPanelVisibility(int previousIndex, int selectedIndex)
+    private void UpdateTabPanelVisibility(TabId previousTab, TabId selectedTab)
     {
+        int previousIndex = (int)previousTab;
+        int selectedIndex = (int)selectedTab;
         int transitionVersion = ++_tabTransitionVersion;
         var outgoingPanel = _tabPanels[previousIndex];
         var incomingPanel = _tabPanels[selectedIndex];
@@ -883,7 +1019,7 @@ public partial class MainWindow : Window
         };
         fadeOut.Completed += (_, _) =>
         {
-            if (transitionVersion != _tabTransitionVersion || _currentTabIndex != selectedIndex) return;
+            if (transitionVersion != _tabTransitionVersion || _currentTab != selectedTab) return;
             outgoingPanel.BeginAnimation(OpacityProperty, null);
             _tabSlideTransforms[previousIndex].BeginAnimation(TranslateTransform.YProperty, null);
             outgoingPanel.Opacity = 1;
@@ -912,7 +1048,7 @@ public partial class MainWindow : Window
         };
         slideIn.Completed += (_, _) =>
         {
-            if (transitionVersion != _tabTransitionVersion || _currentTabIndex != selectedIndex) return;
+            if (transitionVersion != _tabTransitionVersion || _currentTab != selectedTab) return;
             incomingPanel.BeginAnimation(OpacityProperty, null);
             _tabSlideTransforms[selectedIndex].BeginAnimation(TranslateTransform.YProperty, null);
             incomingPanel.Opacity = 1;
@@ -962,13 +1098,13 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void TabMediaBtn_Click(object sender, RoutedEventArgs e) => SelectTab(0);
-    private void TabShelfBtn_Click(object sender, RoutedEventArgs e) => SelectTab(1);
-    private void TabClipsBtn_Click(object sender, RoutedEventArgs e) => SelectTab(2);
-    private void TabNotesBtn_Click(object sender, RoutedEventArgs e) => SelectTab(3);
-    private void TabAppsBtn_Click(object sender, RoutedEventArgs e) => SelectTab(4);
-    private void TabToolsBtn_Click(object sender, RoutedEventArgs e) => SelectTab(5);
-    private void TabSpeedBtn_Click(object sender, RoutedEventArgs e) => SelectTab(6);
+    private void TabMediaBtn_Click(object sender, RoutedEventArgs e) => SelectTab(TabId.Media);
+    private void TabShelfBtn_Click(object sender, RoutedEventArgs e) => SelectTab(TabId.Shelf);
+    private void TabClipsBtn_Click(object sender, RoutedEventArgs e) => SelectTab(TabId.Clips);
+    private void TabNotesBtn_Click(object sender, RoutedEventArgs e) => SelectTab(TabId.Notes);
+    private void TabAppsBtn_Click(object sender, RoutedEventArgs e) => SelectTab(TabId.Apps);
+    private void TabToolsBtn_Click(object sender, RoutedEventArgs e) => SelectTab(TabId.System);
+    private void TabSpeedBtn_Click(object sender, RoutedEventArgs e) => SelectTab(TabId.Speed);
 
     private void ToggleFromHotkey()
     {
@@ -978,24 +1114,25 @@ public partial class MainWindow : Window
             return;
         }
 
+        _previousForegroundWindow = WindowHelper.GetForegroundWindowHandle();
         WindowHelper.SetNoActivate(this, false);
         Activate();
         SetExpanded(true);
-        if (_currentTabIndex != 3)
+        if (_currentTab != TabId.Notes)
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Input, () => GetActiveTabButton().Focus());
         }
     }
 
-    private System.Windows.Controls.Button GetActiveTabButton() => _currentTabIndex switch
+    private System.Windows.Controls.Button GetActiveTabButton() => _currentTab switch
     {
-        0 => TabMediaBtn,
-        1 => TabShelfBtn,
-        2 => TabClipsBtn,
-        3 => TabNotesBtn,
-        4 => TabAppsBtn,
-        5 => TabToolsBtn,
-        6 => TabSpeedBtn,
+        TabId.Media => TabMediaBtn,
+        TabId.Shelf => TabShelfBtn,
+        TabId.Clips => TabClipsBtn,
+        TabId.Notes => TabNotesBtn,
+        TabId.Apps => TabAppsBtn,
+        TabId.System => TabToolsBtn,
+        TabId.Speed => TabSpeedBtn,
         _ => TabMediaBtn
     };
 
@@ -1022,6 +1159,25 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (NotesClearConfirmationOverlay.Visibility == Visibility.Visible)
+        {
+            if (e.Key == Key.Escape)
+            {
+                CloseNotesClearConfirmation();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Tab)
+            {
+                if (NotesClearCancelBtn.IsKeyboardFocused)
+                    NotesClearConfirmBtn.Focus();
+                else
+                    NotesClearCancelBtn.Focus();
+                e.Handled = true;
+            }
+
+            return;
+        }
+
         if (e.Key == Key.Escape)
         {
             SetExpanded(false);
@@ -1032,7 +1188,7 @@ public partial class MainWindow : Window
         if ((Keyboard.Modifiers & ModifierKeys.Control) != 0 && e.Key == Key.Tab)
         {
             int step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -1 : 1;
-            SelectTab((_currentTabIndex + step + 7) % 7);
+            SelectTab(_currentTab.Cycle(step));
             GetActiveTabButton().Focus();
             e.Handled = true;
         }
@@ -1040,13 +1196,18 @@ public partial class MainWindow : Window
     private void TabSettingsBtn_Click(object sender, RoutedEventArgs e)
     {
         SetExpanded(false);
+        OpenSettingsWindow();
+    }
+
+    public void OpenSettingsWindow()
+    {
         if (_settingsWindow is { IsLoaded: true })
         {
             _settingsWindow.BringToFrontTemporarily();
             return;
         }
 
-        _settingsWindow = new SettingsWindow(_settings, ApplySettings, CenterAtTop);
+        _settingsWindow = new SettingsWindow(_settings, ApplySettings, CenterAtTop, _hotkeyService.RegistrationError);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
         _settingsWindow.BringToFrontTemporarily();
@@ -1092,6 +1253,11 @@ public partial class MainWindow : Window
     private void ApplySettings()
     {
         _settings.Opacity = Math.Clamp(_settings.Opacity, 0.8, 1.0);
+        if (_windowHwndSource is not null)
+        {
+            _hotkeyService.Initialize(this, _settings.HotkeyKey);
+            _settingsWindow?.SetHotkeyWarning(_hotkeyService.RegistrationError);
+        }
         ApplyClipboardCaptureSetting();
         ApplyClipboardRetentionSetting();
         UpdateClipsHeader();
@@ -1175,13 +1341,13 @@ public partial class MainWindow : Window
         var activeBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#686868"));
         for (int i = 0; i < _tabButtons.Length; i++)
         {
-            bool selected = i == _currentTabIndex;
+            bool selected = (TabId)i == _currentTab;
             AnimateTabBrush(_tabButtons[i], Control.BackgroundProperty, selected ? activeBg : Colors.Transparent, _tabSelectionTransitionVersion);
             AnimateTabBrush(_tabButtons[i], Control.ForegroundProperty, selected ? activeFg : inactiveFg, _tabSelectionTransitionVersion);
             _tabButtons[i].BorderBrush = selected ? activeBorder : Brushes.Transparent;
             _tabButtons[i].FontWeight = selected ? FontWeights.SemiBold : FontWeights.Medium;
         }
-        UpdateTabPanelVisibility(_currentTabIndex, _currentTabIndex);
+        UpdateTabPanelVisibility(_currentTab, _currentTab);
 
         ExpandedView.BeginAnimation(OpacityProperty, null);
         ExpandedSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
@@ -1201,7 +1367,7 @@ public partial class MainWindow : Window
 
         IslandBorder.BeginAnimation(OpacityProperty, null);
         var (width, height) = _isExpanded
-            ? GetTabSize(_currentTabIndex)
+            ? GetTabSize(_currentTab)
             : _isFullscreenCompact && !_osdActive
                 ? (FullscreenNotchWidth, FullscreenNotchHeight)
                 : (_settings.CompactWidth, CompactHeight);
@@ -1239,21 +1405,14 @@ public partial class MainWindow : Window
         if (retentionDays <= 0) return;
 
         DateTimeOffset nowUtc = DateTimeOffset.UtcNow;
-        bool changedAny = false;
-        for (int i = _clipHistory.Count - 1; i >= 0; i--)
-        {
-            var clip = _clipHistory[i];
-            if (clip.CopiedAtUtc == default)
-            {
-                _clipHistory[i] = clip with { CopiedAtUtc = nowUtc };
-                changedAny = true;
-            }
-            else if (ClipStorageService.IsExpired(clip, retentionDays, nowUtc))
-            {
-                _clipHistory.RemoveAt(i);
-                changedAny = true;
-            }
-        }
+        bool migrated = _clipHistory.Any(clip => clip.CopiedAtUtc == default);
+        if (migrated)
+            _clipsViewModel.Load(_clipHistory.Select(clip => clip.CopiedAtUtc == default
+                ? clip with { CopiedAtUtc = nowUtc }
+                : clip));
+        int before = _clipHistory.Count;
+        _clipsViewModel.Expire(retentionDays, nowUtc);
+        bool changedAny = migrated || before != _clipHistory.Count;
 
         if (changedAny)
         {
@@ -1264,6 +1423,7 @@ public partial class MainWindow : Window
 
     private void ApplyClipboardCaptureSetting()
     {
+        _clipsViewModel.CaptureEnabled = _settings.CaptureClipboardHistory;
         if (!_clipboardInitialized) return;
         if (_clipboardService.SetMonitoring(_settings.CaptureClipboardHistory)) return;
 

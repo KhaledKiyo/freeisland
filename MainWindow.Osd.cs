@@ -14,7 +14,7 @@ public partial class MainWindow
 {
     private void OnVolumeChanged(int percent, bool isMuted)
     {
-        Dispatcher.Invoke(() =>
+        Dispatcher.BeginInvoke(() =>
         {
             _currentVolume = percent;
             _isMuted = isMuted;
@@ -48,7 +48,7 @@ public partial class MainWindow
 
     private void OnBrightnessChanged(int percent)
     {
-        Dispatcher.Invoke(() =>
+        Dispatcher.BeginInvoke(() =>
         {
             _currentBrightness = percent;
             _updatingBrightnessFromOs = true;
@@ -86,6 +86,7 @@ public partial class MainWindow
                 _lastPowerLineOnline = System.Windows.Forms.SystemInformation.PowerStatus.PowerLineStatus ==
                                        System.Windows.Forms.PowerLineStatus.Online;
                 _brightnessService.Refresh(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+                _brightnessService.SetPollingEnabled(_isExpanded && _currentTab == TabId.System);
                 RefreshSystemControls();
                 UpdateFullscreenVisibility();
                 _ = _mediaService.RefreshAsync();
@@ -223,8 +224,9 @@ public partial class MainWindow
         }
     }
 
-    private void RefreshSystemStatus()
+    private async void RefreshSystemStatus()
     {
+        int refreshVersion = ++_systemStatusRefreshVersion;
         var power = System.Windows.Forms.SystemInformation.PowerStatus;
         if (power.BatteryChargeStatus.HasFlag(System.Windows.Forms.BatteryChargeStatus.NoSystemBattery))
         {
@@ -248,7 +250,19 @@ public partial class MainWindow
             BatteryStatusText.Text = $"{percentage} {powerState}{remaining}";
         }
 
-        NetworkStatusText.Text = GetNetworkStatus();
+        string networkStatus;
+        try
+        {
+            networkStatus = await Task.Run(GetNetworkStatus);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("Could not refresh network status", ex);
+            networkStatus = "Network status unavailable";
+        }
+
+        if (IsLoaded && refreshVersion == _systemStatusRefreshVersion)
+            NetworkStatusText.Text = networkStatus;
     }
 
     private static string GetNetworkStatus()
@@ -297,7 +311,8 @@ public partial class MainWindow
 
     private void FocusTimer_Tick(object? sender, EventArgs e)
     {
-        if (_focusRemaining.TotalSeconds <= 1)
+        _focusRemaining = _focusDeadlineUtc - DateTimeOffset.UtcNow;
+        if (_focusRemaining <= TimeSpan.Zero)
         {
             _focusRemaining = TimeSpan.Zero;
             _focusRunning = false;
@@ -311,7 +326,6 @@ public partial class MainWindow
             return;
         }
 
-        _focusRemaining = _focusRemaining.Subtract(TimeSpan.FromSeconds(1));
         UpdateTimerUi();
     }
 
@@ -322,9 +336,11 @@ public partial class MainWindow
 
         TimerOptionsPopup.IsOpen = false;
         _focusTimer.Stop();
-        _focusRunning = false;
+        _focusRunning = true;
         _focusPresetMinutes = minutes;
         _focusRemaining = TimeSpan.FromMinutes(minutes);
+        _focusDeadlineUtc = DateTimeOffset.UtcNow + _focusRemaining;
+        _focusTimer.Start();
         UpdateTimerUi();
     }
 
@@ -357,6 +373,7 @@ public partial class MainWindow
         _focusPresetMinutes = minutes;
         _focusRemaining = TimeSpan.FromMinutes(minutes);
         _focusRunning = true;
+        _focusDeadlineUtc = DateTimeOffset.UtcNow + _focusRemaining;
         _focusTimer.Start();
         UpdateTimerUi();
         TimerOptionsPopup.IsOpen = false;
@@ -365,16 +382,21 @@ public partial class MainWindow
 
     private void TimerStartPauseBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_focusRemaining == TimeSpan.Zero)
-        {
-            _focusRemaining = TimeSpan.FromMinutes(_focusPresetMinutes);
-        }
-
-        _focusRunning = !_focusRunning;
         if (_focusRunning)
-            _focusTimer.Start();
-        else
+        {
+            _focusRemaining = _focusDeadlineUtc - DateTimeOffset.UtcNow;
+            if (_focusRemaining < TimeSpan.Zero) _focusRemaining = TimeSpan.Zero;
+            _focusRunning = false;
             _focusTimer.Stop();
+        }
+        else
+        {
+            if (_focusRemaining == TimeSpan.Zero)
+                _focusRemaining = TimeSpan.FromMinutes(_focusPresetMinutes);
+            _focusDeadlineUtc = DateTimeOffset.UtcNow + _focusRemaining;
+            _focusRunning = true;
+            _focusTimer.Start();
+        }
 
         UpdateTimerUi();
     }
@@ -547,7 +569,7 @@ public partial class MainWindow
 
         bool osdWasActive = _osdActive;
         _osdText = label;
-        _osdActive = true;
+        TransitionPresentation(state => state.ShowOsd());
         if (_isFullscreenCompact && !_isExpanded && !osdWasActive)
             TransitionCompactSurface(toMiniNotch: false);
         TransitionCompactBadge();
@@ -597,7 +619,7 @@ public partial class MainWindow
     private void HideCompactOsd()
     {
         _osdTimer.Stop();
-        _osdActive = false;
+        TransitionPresentation(state => state.HideOsd());
         OsdIconPath.Visibility = Visibility.Collapsed;
         AnimateDouble(
             OsdBarTrack,
@@ -702,17 +724,21 @@ public partial class MainWindow
             });
     }
 
-    private void OnFullscreenChanged(bool _)
+    private void OnDisplayStateChanged()
     {
         Dispatcher.Invoke(UpdateFullscreenVisibility);
     }
 
     private void UpdateFullscreenVisibility()
     {
-        bool shouldShrink = _settings.AutoHideFullscreen && _fullscreenService.IsFullscreen;
+        bool shouldShrink = AutoHidePolicy.ShouldHide(
+            _settings.AutoHideFullscreen,
+            _fullscreenService.IsFullscreen,
+            _settings.AutoHideMaximized,
+            _fullscreenService.IsMaximized);
         if (shouldShrink == _isFullscreenCompact) return;
 
-        _isFullscreenCompact = shouldShrink;
+        TransitionPresentation(state => state.SetFullscreenCompact(shouldShrink));
         if (_isExpanded)
         {
             if (shouldShrink) SetExpanded(false);

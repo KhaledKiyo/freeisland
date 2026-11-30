@@ -2,7 +2,7 @@
 
 A minimal, always-on-top **Dynamic Island–style utility for Windows 10 and 11**. A small charcoal pill sits at the top of your screen and expands into media controls, a clipboard history, a file shelf, quick notes, app shortcuts, system controls, and a speed test.
 
-![Version](https://img.shields.io/badge/version-v1.2.0-202020)
+![Version](https://img.shields.io/badge/version-v1.2.1-202020)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4)
 ![.NET](https://img.shields.io/badge/.NET-8-512BD4)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -15,7 +15,7 @@ A minimal, always-on-top **Dynamic Island–style utility for Windows 10 and 11*
 
 ## Install
 
-1. Download `FreeIsland-v1.2.0-windows-x64.zip` from the [Releases](../../releases) page.
+1. Download `FreeIsland-v1.2.1-windows-x64.zip` from the [Releases](../../releases) page.
 2. Extract it anywhere.
 3. Run `FreeIsland.exe`.
 
@@ -27,7 +27,7 @@ To start FreeIsland with Windows, open **Settings → Startup** and turn it on.
 
 ## What's inside
 
-Hover the pill (or press `Alt+I`) to expand it. The tab bar switches between:
+Hover the pill (or press the configured global shortcut, `Alt+I` by default) to expand it. The tab bar switches between:
 
 | Tab | What it does |
 | :-- | :-- |
@@ -43,7 +43,7 @@ Hover the pill (or press `Alt+I`) to expand it. The tab bar switches between:
 ### Extras
 
 - **Live on-screen indicators:** volume, mute, brightness, Caps Lock, Num Lock, AC/battery changes, and timer completion flash a small popup on the pill.
-- **Fullscreen mini-notch:** when a fullscreen app is on the same monitor, the island shrinks to a tiny notch (with a dot while media plays or the timer runs) so it stays out of the way.
+- **Auto-hide mini-notch:** independently choose whether the island shrinks to a tiny notch for fullscreen apps and maximized apps on the same monitor. A dot remains visible while media plays or the timer runs.
 - **Multi-monitor:** choose which monitor the island lives on.
 - **Screen colour picker:** use the eyedropper icon on the pill to copy a screen colour as `#RRGGBB`.
 
@@ -53,15 +53,15 @@ Hover the pill (or press `Alt+I`) to expand it. The tab bar switches between:
 
 | Action | How |
 | :-- | :-- |
-| Expand / collapse | `Alt+I` (global), or hover the pill |
+| Expand / collapse | Configurable global `Alt+I`, `Alt+J`, or `Alt+K` (default `Alt+I`), or hover the pill |
 | Change volume | Scroll the mouse wheel over the compact pill |
 | Play / pause media | Middle-click the compact pill |
 | Open a shelf item | Double-click it |
-| Paste into the shelf | `Ctrl+V` while the Shelf tab is open |
-| Notes formatting | `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+K` inline code |
+| Paste into the shelf | Focus the Shelf tab or its Paste button, then press `Ctrl+V` |
+| Notes formatting | Focus the Notes editor, then press `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+K` inline code |
 | Show / hide, re-centre, quit | Right-click the system-tray icon (double-click toggles visibility) |
 
-> If `Alt+I` doesn't respond, another app has probably already claimed that shortcut.
+Change the global shortcut in **Settings → Behavior**. If the selected shortcut is already claimed by another app, Settings displays a registration warning.
 
 ---
 
@@ -71,9 +71,9 @@ Open the ⚙ tab to change:
 
 - **Appearance:** pill width, opacity, floating vs. attached to the top edge, dynamic album colour, accent colour.
 - **Compact pill info:** show nothing, the time, volume, brightness, or battery on the pill; 12h / 24h clock.
-- **Behavior:** open on hover or on click, collapse delay, on-screen popups on/off, scroll-to-change-volume on/off, auto-hide in fullscreen, and reduced motion.
+- **Behavior:** open on hover or on click, collapse delay, on-screen popups on/off, scroll-to-change-volume on/off, independent auto-hide toggles for fullscreen and maximized windows, and reduced motion.
 - **Privacy:** clipboard text capture is off by default and can be enabled in Settings. Turning it off stops monitoring; saved clips remain until manually cleared or expired by the selected retention period.
-- **Keyboard:** `Alt+I` opens the island, `Ctrl+Tab` / `Ctrl+Shift+Tab` moves between tabs, and `Esc` collapses it.
+- **Keyboard:** choose `Alt+I`, `Alt+J`, or `Alt+K` for the global toggle (default `Alt+I`). `Ctrl+Tab` / `Ctrl+Shift+Tab` changes tabs and `Esc` collapses while the island has keyboard focus.
 - **System:** choose the monitor, launch at startup.
 - **Reset Defaults** and **Quit FreeIsland** buttons.
 
@@ -131,13 +131,13 @@ Stop-Process -Name FreeIsland -ErrorAction SilentlyContinue; dotnet build; dotne
 
 ### Tests
 
-A small console test suite (no test framework needed) covers the storage services, Markdown parsing, and the polling services:
+A zero-dependency console test suite covers storage services, settings sanitization, Markdown parsing, clip-history rules, presentation state, media-session selection policy, and service helpers:
 
 ```powershell
 dotnet run --project FreeIsland.Tests
 ```
 
-It prints `[PASS]` / `[FAIL]` per check and a summary at the end.
+It prints `[PASS]` / `[FAIL]` per check and a summary at the end. GitHub Actions builds the app and runs this suite on Windows for pushes and pull requests.
 
 ### Publish a standalone build
 
@@ -146,10 +146,10 @@ dotnet publish FreeIsland.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true `
   -p:IncludeNativeLibrariesForSelfExtract=true `
   -p:EnableCompressionInSingleFile=true `
-  -o release-v1.2.0
+  -o release-v1.2.1
 ```
 
-Zip the output as `FreeIsland-v1.2.0-windows-x64.zip` for a release.
+Zip the output as `FreeIsland-v1.2.1-windows-x64.zip` for a release.
 
 ---
 
@@ -158,11 +158,13 @@ Zip the output as `FreeIsland-v1.2.0-windows-x64.zip` for a release.
 ```text
 FreeIsland.csproj        App project (.NET 8, WPF + WinForms for tray only)
 App.xaml(.cs)            Global styles and app lifecycle
-MainWindow.*             The island; one partial class split per feature
+MainWindow.*             Island shell, window placement, and global coordination
+Views/                   Clips and Notes feature controls
+FreeIsland.Core/         Platform-independent feature rules and view models
 SettingsWindow.*         Settings window
 ColorPickerWindow.cs     Screen eyedropper overlay
 Services/                Media, audio, brightness, clipboard, storage, hotkey, ...
-FreeIsland.Tests/        Console test suite
+FreeIsland.Tests/        Console architecture and service checks
 HANDOFF.md               Architecture notes and constraints for developers/agents
 ```
 

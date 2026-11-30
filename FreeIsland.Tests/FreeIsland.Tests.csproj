@@ -4,11 +4,13 @@
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\FreeIsland.csproj" />
+    <ProjectReference Include="..\FreeIsland.Core\FreeIsland.Core.csproj" />
   </ItemGroup>
 </Project>

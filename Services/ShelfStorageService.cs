@@ -8,6 +8,8 @@ public sealed record ShelfStoredItem(string FullPath, bool IsManagedTemp = false
 
 public static class ShelfStorageService
 {
+    private static readonly object LoadStateLock = new();
+    private static readonly HashSet<string> FailedLoads = new(StringComparer.OrdinalIgnoreCase);
     private static readonly string ShelfDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "FreeIsland");
@@ -21,18 +23,23 @@ public static class ShelfStorageService
         var path = baseDir is null ? ShelfPath : Path.Combine(baseDir, "shelf.json");
         try
         {
-            if (File.Exists(path))
-            {
-                var json = File.ReadAllText(path);
-                var loaded = JsonSerializer.Deserialize<List<ShelfStoredItem>>(json);
-                if (loaded is not null) return loaded;
-            }
+            var json = File.ReadAllText(path);
+            var loaded = JsonSerializer.Deserialize<List<ShelfStoredItem>>(json)
+                ?? throw new JsonException("Shelf storage did not contain a list.");
+            lock (LoadStateLock) FailedLoads.Remove(Path.GetFullPath(path));
+            return loaded;
         }
-        catch
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            // Fallback to empty list
+            lock (LoadStateLock) FailedLoads.Remove(Path.GetFullPath(path));
+            return [];
         }
-        return [];
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            lock (LoadStateLock) FailedLoads.Add(Path.GetFullPath(path));
+            AppLog.Write($"Could not load Shelf storage from {path}; writes are disabled to protect existing data", ex);
+            return [];
+        }
     }
 
     public static void Save(IEnumerable<ShelfStoredItem> items, string? baseDir = null)
@@ -41,13 +48,17 @@ public static class ShelfStorageService
         var path = Path.Combine(dir, "shelf.json");
         try
         {
-            Directory.CreateDirectory(dir);
+            lock (LoadStateLock)
+            {
+                if (FailedLoads.Contains(Path.GetFullPath(path)))
+                    throw new IOException("Shelf storage was not loaded successfully; refusing to overwrite it.");
+            }
             var json = JsonSerializer.Serialize(items.ToList(), JsonOptions);
-            File.WriteAllText(path, json);
+            AtomicFileStorage.WriteAllText(path, json, keepBackup: true);
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Ignore write errors
+            AppLog.Write($"Could not save Shelf storage to {path}", ex);
         }
     }
 

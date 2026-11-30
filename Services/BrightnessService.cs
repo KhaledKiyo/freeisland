@@ -5,7 +5,7 @@ using System.Windows.Threading;
 
 namespace FreeIsland.Services;
 
-public sealed class BrightnessService : IDisposable
+public sealed class BrightnessService : IBrightnessController
 {
     private const uint MonitorDefaultToPrimary = 1;
 
@@ -46,6 +46,8 @@ public sealed class BrightnessService : IDisposable
     private uint _dxvaMin;
     private uint _dxvaMax = 100;
     private DispatcherTimer? _pollTimer;
+    private DispatcherTimer? _setTimer;
+    private int _pendingBrightness;
     private int _lastBrightness = -1;
     private DateTime _suppressPollUntil = DateTime.MinValue;
 
@@ -67,7 +69,6 @@ public sealed class BrightnessService : IDisposable
                 Interval = TimeSpan.FromSeconds(2)
             };
             _pollTimer.Tick += (_, _) => PollWmiBrightness();
-            _pollTimer.Start();
             return;
         }
 
@@ -89,6 +90,13 @@ public sealed class BrightnessService : IDisposable
         IsSupported = false;
         _lastBrightness = -1;
         Initialize(hwnd);
+    }
+
+    public void SetPollingEnabled(bool enabled)
+    {
+        if (_pollTimer is null) return;
+        if (enabled) _pollTimer.Start();
+        else _pollTimer.Stop();
     }
 
     private bool TryInitWmi()
@@ -208,7 +216,25 @@ public sealed class BrightnessService : IDisposable
     public void SetBrightness(int percent)
     {
         if (!IsSupported) return;
-        int clamped = Math.Clamp(percent, 0, 100);
+        _pendingBrightness = Math.Clamp(percent, 0, 100);
+        if (_setTimer is null)
+        {
+            _setTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(180)
+            };
+            _setTimer.Tick += (_, _) =>
+            {
+                _setTimer.Stop();
+                ApplyBrightness(_pendingBrightness);
+            };
+        }
+        _setTimer.Stop();
+        _setTimer.Start();
+    }
+
+    private void ApplyBrightness(int clamped)
+    {
         _lastBrightness = clamped;
         _suppressPollUntil = DateTime.UtcNow.AddMilliseconds(700);
 
@@ -263,6 +289,8 @@ public sealed class BrightnessService : IDisposable
     {
         _pollTimer?.Stop();
         _pollTimer = null;
+        _setTimer?.Stop();
+        _setTimer = null;
         if (_dxvaMonitors is not null)
         {
             try

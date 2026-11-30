@@ -1,0 +1,103 @@
+<UserControl x:Class="FreeIsland.Views.NotesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             mc:Ignorable="d">
+    <Grid x:Name="RootPanel">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <DockPanel Grid.Row="0" Margin="0,0,0,5">
+                            <StackPanel x:Name="NotesFormatBar" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="H" Style="{StaticResource SubtlePillButton}" FontSize="10" FontWeight="SemiBold" Padding="6,2" Margin="0,0,3,0" Tag="# " Click="NotesPrefixFormat_Click" ToolTip="Heading (#)"/>
+                                <Button Content="B" Style="{StaticResource SubtlePillButton}" FontSize="10" FontWeight="Bold" Padding="6,2" Margin="0,0,3,0" Tag="**" Click="NotesWrapFormat_Click" ToolTip="Bold (Ctrl+B)"/>
+                                <Button Content="I" Style="{StaticResource SubtlePillButton}" FontSize="10" FontStyle="Italic" Padding="7,2" Margin="0,0,3,0" Tag="*" Click="NotesWrapFormat_Click" ToolTip="Italic (Ctrl+I)"/>
+                                <Button Content="&lt;/&gt;" Style="{StaticResource SubtlePillButton}" FontSize="9.5" Padding="5,2" Margin="0,0,3,0" Tag="`" Click="NotesWrapFormat_Click" ToolTip="Inline Code (Ctrl+K)"/>
+                                <Button Content="•" Style="{StaticResource SubtlePillButton}" FontSize="10.5" Padding="6,1" Margin="0,0,3,0" Tag="- " Click="NotesPrefixFormat_Click" ToolTip="Bullet List (-)"/>
+                                <Button Content="☑" Style="{StaticResource SubtlePillButton}" FontSize="10" Padding="5,2" Tag="- [ ] " Click="NotesPrefixFormat_Click" ToolTip="Checklist (- [ ])"/>
+                            </StackPanel>
+
+                            <Border DockPanel.Dock="Right"
+                                    HorizontalAlignment="Right"
+                                    Background="{StaticResource IslandInsetBackground}"
+                                    BorderBrush="{StaticResource IslandInsetBorder}"
+                                    BorderThickness="1"
+                                    CornerRadius="7"
+                                    Padding="2">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="NotesEditModeBtn"
+                                            Content="Edit"
+                                            Style="{StaticResource MinimalTabButton}"
+                                            Background="#2A2A2A"
+                                            Foreground="#F5F5F5"
+                                            FontSize="10"
+                                            Padding="8,2"
+                                            Click="NotesEditModeBtn_Click"/>
+                                    <Button x:Name="NotesPreviewModeBtn"
+                                            Content="Preview"
+                                            Style="{StaticResource MinimalTabButton}"
+                                            FontSize="10"
+                                            Padding="8,2"
+                                            Click="NotesPreviewModeBtn_Click"/>
+                                </StackPanel>
+                            </Border>
+                        </DockPanel>
+
+                        <Border Grid.Row="1"
+                                Background="{StaticResource IslandInsetBackground}"
+                                BorderBrush="{StaticResource IslandInsetBorder}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="8,6">
+                            <Grid>
+                                <TextBox x:Name="NotesTextBox"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         Foreground="#E8E8E8"
+                                         CaretBrush="#FFFFFF"
+                                         SelectionBrush="#4A4A4A"
+                                         FontSize="11.5"
+                                         FontFamily="Consolas, Segoe UI Variable Text, Segoe UI"
+                                         AcceptsReturn="True"
+                                         TextWrapping="Wrap"
+                                         Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         VerticalScrollBarVisibility="Hidden"
+                                         PreviewMouseLeftButtonDown="NotesTextBox_PreviewMouseLeftButtonDown"
+                                         PreviewKeyDown="NotesTextBox_PreviewKeyDown"
+                                         LostFocus="NotesTextBox_LostFocus"
+                                         TextChanged="NotesTextBox_TextChanged"/>
+                                <FlowDocumentScrollViewer x:Name="NotesPreviewViewer"
+                                                          Background="Transparent"
+                                                          BorderThickness="0"
+                                                          IsToolBarVisible="False"
+                                                          VerticalScrollBarVisibility="Hidden"
+                                                          HorizontalScrollBarVisibility="Disabled"
+                                                          Visibility="Collapsed"/>
+                            </Grid>
+                        </Border>
+
+                        <DockPanel Grid.Row="2" Margin="0,7,0,0">
+                            <TextBlock x:Name="NotesStatsText"
+                                       Text="0 chars · 0 lines · Auto-saved"
+                                       Foreground="#666666"
+                                       FontSize="10.5"
+                                       VerticalAlignment="Center"/>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button x:Name="CopyNotesBtn"
+                                        Content="Copy"
+                                        Style="{StaticResource SubtlePillButton}"
+                                        Padding="10,3"
+                                        Margin="0,0,4,0"
+                                        Click="CopyNotesBtn_Click"/>
+                                <Button Content="Clear"
+                                        Style="{StaticResource SubtlePillButton}"
+                                        Padding="10,3"
+                                        Click="ClearNotesBtn_Click"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Grid>
+</UserControl>

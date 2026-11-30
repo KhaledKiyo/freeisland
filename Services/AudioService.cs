@@ -4,7 +4,7 @@ namespace FreeIsland.Services;
 
 public sealed record AudioOutputDevice(string Id, string Name);
 
-public sealed class AudioService : IDisposable
+public sealed class AudioService : IAudioController
 {
     private const int RenderDataFlow = 0;
     private const int MultimediaRole = 1;
@@ -125,9 +125,7 @@ public sealed class AudioService : IDisposable
         try
         {
             policy = (IPolicyConfigWin7)new PolicyConfigClient();
-            policy.SetDefaultEndpoint(deviceId, 0);
-            policy.SetDefaultEndpoint(deviceId, 1);
-            policy.SetDefaultEndpoint(deviceId, 2);
+            policy.SetDefaultEndpoint(deviceId, MultimediaRole);
         }
         finally
         {
@@ -152,28 +150,43 @@ public sealed class AudioService : IDisposable
     public (int VolumePercent, bool IsMuted) GetVolumeState()
     {
         if (_endpointVolume is null) return (0, false);
-
-        _endpointVolume.GetMasterVolumeLevelScalar(out float scalar);
-        _endpointVolume.GetMute(out bool muted);
-        return ((int)Math.Round(scalar * 100f), muted);
+        try
+        {
+            _endpointVolume.GetMasterVolumeLevelScalar(out float scalar);
+            _endpointVolume.GetMute(out bool muted);
+            return ((int)Math.Round(scalar * 100f), muted);
+        }
+        catch (COMException ex)
+        {
+            AppLog.Write("Could not read the current audio endpoint state", ex);
+            return (0, false);
+        }
     }
 
     public void SetVolume(int percent)
     {
         if (_endpointVolume is null) return;
 
-        float scalar = Math.Clamp(percent / 100f, 0f, 1f);
-        var ctx = Guid.Empty;
-        _endpointVolume.SetMasterVolumeLevelScalar(scalar, ref ctx);
+        try
+        {
+            float scalar = Math.Clamp(percent / 100f, 0f, 1f);
+            var ctx = Guid.Empty;
+            _endpointVolume.SetMasterVolumeLevelScalar(scalar, ref ctx);
+        }
+        catch (COMException ex) { AppLog.Write("Could not set audio volume", ex); }
     }
 
     public void ToggleMute()
     {
         if (_endpointVolume is null) return;
 
-        _endpointVolume.GetMute(out bool muted);
-        var ctx = Guid.Empty;
-        _endpointVolume.SetMute(!muted, ref ctx);
+        try
+        {
+            _endpointVolume.GetMute(out bool muted);
+            var ctx = Guid.Empty;
+            _endpointVolume.SetMute(!muted, ref ctx);
+        }
+        catch (COMException ex) { AppLog.Write("Could not toggle audio mute", ex); }
     }
 
     public void Dispose()

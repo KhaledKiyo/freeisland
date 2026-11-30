@@ -17,7 +17,7 @@ public partial class SettingsWindow : Window
     private bool _updatingUi;
     private bool _settingsSavePending;
 
-    public SettingsWindow(AppSettings settings, Action onSettingsChanged, Action onMonitorChanged)
+    public SettingsWindow(AppSettings settings, Action onSettingsChanged, Action onMonitorChanged, string? hotkeyWarning = null)
     {
         InitializeComponent();
         _settings = settings;
@@ -27,6 +27,11 @@ public partial class SettingsWindow : Window
         _settingsSaveTimer.Tick += (_, _) => SaveSettings();
         Closing += SettingsWindow_Closing;
         RefreshUi();
+        if (!string.IsNullOrWhiteSpace(hotkeyWarning))
+        {
+            SettingsStatusText.Text = $"Alt+I shortcut unavailable: {hotkeyWarning}";
+            SettingsStatusText.ToolTip = hotkeyWarning;
+        }
     }
 
     public async void BringToFrontTemporarily()
@@ -70,7 +75,9 @@ public partial class SettingsWindow : Window
         SetPillButtonActive(BadgeBatBtn, _settings.BadgeBattery);
         ToggleClockFormatBtn.Content = _settings.Use24HourClock ? "24h" : "12h";
 
-        ToggleHoverBtn.Content = _settings.ExpandOnHover ? "Open: Hover" : "Open: Click";
+        ToggleHoverBtn.Content = _settings.ExpandOnHover ? "Expand: Hover" : "Expand: Click";
+        CycleHotkeyBtn.Content = $"Hotkey: Alt+{_settings.HotkeyKey}";
+        ShortcutHintText.Text = $"Alt+{_settings.HotkeyKey} · Ctrl+Tab / Esc";
         CycleDelayBtn.Content = _settings.CollapseDelayMs switch
         {
             <= 180 => "Delay: Fast",
@@ -80,6 +87,7 @@ public partial class SettingsWindow : Window
         ToggleScrollVolBtn.Content = _settings.ScrollVolume ? "Scroll Vol: On" : "Scroll Vol: Off";
         ToggleOsdBtn.Content = _settings.ShowOsdPopups ? "OSD Popups: On" : "OSD Popups: Off";
         ToggleAutoHideBtn.Content = _settings.AutoHideFullscreen ? "Fullscreen: Auto-Hide" : "Fullscreen: Stay";
+        ToggleMaximizedAutoHideBtn.Content = _settings.AutoHideMaximized ? "Maximized: Auto-Hide" : "Maximized: Stay";
         ToggleReduceMotionBtn.Content = _settings.ReduceMotion ? "Motion: Reduced" : "Motion: Full";
         ToggleClipboardHistoryBtn.Content = _settings.CaptureClipboardHistory
             ? "Clipboard capture: On"
@@ -145,7 +153,14 @@ public partial class SettingsWindow : Window
 
     private void SettingsWindow_Closing(object? sender, CancelEventArgs e)
     {
-        if (!SaveSettings()) e.Cancel = true;
+        if (SaveSettings()) return;
+        var result = MessageBox.Show(
+            this,
+            "Settings could not be saved. Close this window anyway?",
+            "FreeIsland settings",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        e.Cancel = result != MessageBoxResult.Yes;
     }
 
     private void WidthSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -243,6 +258,30 @@ public partial class SettingsWindow : Window
         SaveAndNotify();
     }
 
+    private void CycleHotkeyBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.HotkeyKey = _settings.HotkeyKey switch
+        {
+            "I" => "J",
+            "J" => "K",
+            _ => "I"
+        };
+        SaveAndNotify();
+    }
+
+    public void SetHotkeyWarning(string? warning)
+    {
+        if (string.IsNullOrWhiteSpace(warning))
+        {
+            SettingsStatusText.Text = "Settings saved";
+            SettingsStatusText.ToolTip = null;
+            return;
+        }
+
+        SettingsStatusText.Text = $"Alt+{_settings.HotkeyKey} shortcut unavailable: {warning}";
+        SettingsStatusText.ToolTip = warning;
+    }
+
     private void ToggleScrollVolBtn_Click(object sender, RoutedEventArgs e)
     {
         _settings.ScrollVolume = !_settings.ScrollVolume;
@@ -261,6 +300,12 @@ public partial class SettingsWindow : Window
         SaveAndNotify();
     }
 
+    private void ToggleMaximizedAutoHideBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.AutoHideMaximized = !_settings.AutoHideMaximized;
+        SaveAndNotify();
+    }
+
     private void ToggleReduceMotionBtn_Click(object sender, RoutedEventArgs e)
     {
         _settings.ReduceMotion = !_settings.ReduceMotion;
@@ -269,7 +314,10 @@ public partial class SettingsWindow : Window
 
     private void ToggleClipboardHistoryBtn_Click(object sender, RoutedEventArgs e)
     {
-        _settings.CaptureClipboardHistory = !_settings.CaptureClipboardHistory;
+        bool enabling = !_settings.CaptureClipboardHistory;
+        _settings.CaptureClipboardHistory = enabling;
+        if (enabling && _settings.ClipboardHistoryRetentionDays == 0)
+            _settings.ClipboardHistoryRetentionDays = 7;
         SaveAndNotify();
     }
 
@@ -353,6 +401,7 @@ public partial class SettingsWindow : Window
         _settings.ExpandOnHover = defaults.ExpandOnHover;
         _settings.DynamicColor = defaults.DynamicColor;
         _settings.AutoHideFullscreen = defaults.AutoHideFullscreen;
+        _settings.AutoHideMaximized = defaults.AutoHideMaximized;
         _settings.MonitorDeviceName = defaults.MonitorDeviceName;
         _settings.AccentHex = defaults.AccentHex;
         _settings.BadgeTime = defaults.BadgeTime;
@@ -366,6 +415,7 @@ public partial class SettingsWindow : Window
         _settings.CaptureClipboardHistory = defaults.CaptureClipboardHistory;
         _settings.ClipboardHistoryRetentionDays = defaults.ClipboardHistoryRetentionDays;
         _settings.ReduceMotion = defaults.ReduceMotion;
+        _settings.HotkeyKey = defaults.HotkeyKey;
 
         _onMonitorChanged();
         SaveAndNotify();

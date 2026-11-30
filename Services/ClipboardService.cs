@@ -1,10 +1,11 @@
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
 
 namespace FreeIsland.Services;
 
-public sealed class ClipboardService : IDisposable
+public sealed class ClipboardService : IClipboardMonitor
 {
     private const int WmClipboardUpdate = 0x031D;
 
@@ -18,10 +19,25 @@ public sealed class ClipboardService : IDisposable
 
     private HwndSource? _hwndSource;
     private IntPtr _hwnd;
-    private bool _suppressNext;
+    private volatile bool _isMonitoring;
+    private string? _suppressedText;
+    private DateTimeOffset _suppressionExpiresUtc;
+    private readonly AutoResetEvent _readRequested = new(false);
+    private readonly Thread _readerThread;
+    private volatile bool _disposed;
+    private readonly object _suppressionLock = new();
+    private static readonly TimeSpan SuppressionWindow = TimeSpan.FromSeconds(2);
+    private const int MaximumClipboardCharacters = 100 * 1024;
 
     public event Action<string>? TextCopied;
-    public bool IsMonitoring { get; private set; }
+    public bool IsMonitoring => _isMonitoring;
+
+    public ClipboardService()
+    {
+        _readerThread = new Thread(ReadWorker) { IsBackground = true, Name = "FreeIsland clipboard reader" };
+        _readerThread.SetApartmentState(ApartmentState.STA);
+        _readerThread.Start();
+    }
 
     public void Initialize(Window window)
     {
@@ -42,7 +58,7 @@ public sealed class ClipboardService : IDisposable
             : RemoveClipboardFormatListener(_hwnd);
         if (updated)
         {
-            IsMonitoring = enabled;
+            _isMonitoring = enabled;
         }
 
         return updated;
@@ -52,12 +68,19 @@ public sealed class ClipboardService : IDisposable
     {
         try
         {
-            _suppressNext = IsMonitoring;
+            if (IsMonitoring)
+            {
+                lock (_suppressionLock)
+                {
+                    _suppressedText = text;
+                    _suppressionExpiresUtc = DateTimeOffset.UtcNow + SuppressionWindow;
+                }
+            }
             Clipboard.SetText(text);
         }
         catch
         {
-            _suppressNext = false;
+            lock (_suppressionLock) _suppressedText = null;
         }
     }
 
@@ -65,28 +88,29 @@ public sealed class ClipboardService : IDisposable
     {
         if (msg == WmClipboardUpdate && IsMonitoring)
         {
-            if (_suppressNext)
-            {
-                _suppressNext = false;
-            }
-            else
-            {
-                TryReadClipboard();
-            }
+            _readRequested.Set();
         }
         return IntPtr.Zero;
     }
 
     private void TryReadClipboard()
     {
+        if (!IsMonitoring || _disposed) return;
         try
         {
-            if (Clipboard.ContainsText())
+            var data = Clipboard.GetDataObject();
+            if (data is null || IsExcludedClipboardData(data)) return;
+
+            if (data.GetDataPresent(DataFormats.UnicodeText) || data.GetDataPresent(DataFormats.Text))
             {
                 string text = Clipboard.GetText();
                 if (!string.IsNullOrWhiteSpace(text))
                 {
-                    TextCopied?.Invoke(text.Trim());
+                    text = text.Trim();
+                    if (IsOurRecentCopy(text)) return;
+                    if (text.Length > MaximumClipboardCharacters)
+                        text = text[..MaximumClipboardCharacters];
+                    TextCopied?.Invoke(text);
                 }
             }
         }
@@ -96,12 +120,63 @@ public sealed class ClipboardService : IDisposable
         }
     }
 
+    private void ReadWorker()
+    {
+        while (!_disposed)
+        {
+            _readRequested.WaitOne();
+            if (_disposed) return;
+
+            Thread.Sleep(60);
+            while (true)
+            {
+                TryReadClipboard();
+                if (!_readRequested.WaitOne(0)) break;
+            }
+        }
+    }
+
+    private static bool IsExcludedClipboardData(IDataObject data)
+    {
+        const string excludeFormat = "ExcludeClipboardContentFromMonitorProcessing";
+        const string includeFormat = "CanIncludeInClipboardHistory";
+        if (data.GetDataPresent(excludeFormat)) return true;
+        if (!data.GetDataPresent(includeFormat)) return false;
+
+        object? value = data.GetData(includeFormat);
+        return value switch
+        {
+            bool allowed => !allowed,
+            int allowed => allowed == 0,
+            uint allowed => allowed == 0,
+            byte[] { Length: >= 4 } bytes => BitConverter.ToUInt32(bytes, 0) == 0,
+            string text when bool.TryParse(text, out bool allowed) => !allowed,
+            _ => true
+        };
+    }
+
+    private bool IsOurRecentCopy(string text)
+    {
+        lock (_suppressionLock)
+        {
+            if (_suppressedText is null) return false;
+            bool matches = string.Equals(_suppressedText, text, StringComparison.Ordinal);
+            bool stillCurrent = DateTimeOffset.UtcNow <= _suppressionExpiresUtc;
+            _suppressedText = null;
+            return matches && stillCurrent;
+        }
+    }
+
     public void Dispose()
     {
+        _disposed = true;
+        _readRequested.Set();
+        if (_readerThread.IsAlive && Thread.CurrentThread != _readerThread)
+            _readerThread.Join(TimeSpan.FromMilliseconds(250));
         if (_hwnd != IntPtr.Zero && IsMonitoring)
         {
             RemoveClipboardFormatListener(_hwnd);
-            IsMonitoring = false;
+            _isMonitoring = false;
         }
         if (_hwnd != IntPtr.Zero)
         {
