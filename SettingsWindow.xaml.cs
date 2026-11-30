@@ -92,6 +92,9 @@ public partial class SettingsWindow : Window
         ToggleClipboardHistoryBtn.Content = _settings.CaptureClipboardHistory
             ? "Clipboard capture: On"
             : "Clipboard capture: Off";
+        ClipboardCaptureStatusText.Text = _settings.CaptureClipboardHistory
+            ? "New clipboard text is captured locally. Existing clips remain until cleared or expired."
+            : "Clipboard text capture is off. Existing clips remain until cleared or expired.";
         ClipRetentionBtn.Content = $"Clip retention: {GetRetentionLabel(_settings.ClipboardHistoryRetentionDays)}";
 
         CycleMonitorBtn.Content = GetMonitorButtonLabel();

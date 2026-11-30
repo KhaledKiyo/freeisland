@@ -15,6 +15,7 @@ All notable changes to FreeIsland are documented here. The format is based on
 
 ### Fixed
 - Clips and Notes content now occupies its own grid row instead of overlapping each feature's toolbar.
+- Settings behavior controls now wrap within the window, and clipboard privacy text reflects the current capture setting.
 - Maximized-window state changes now update the island notch without requiring a fullscreen-sized window.
 
 ### Changed

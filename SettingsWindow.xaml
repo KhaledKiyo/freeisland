@@ -159,27 +159,21 @@
             <!-- SECTION: BEHAVIOR -->
             <TextBlock Text="BEHAVIOR" Foreground="#7A7A7A" FontSize="10" FontWeight="SemiBold" Margin="2,0,0,6"/>
             <Border Background="#1E1E1E" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="11" Padding="14,11" Margin="0,0,0,12">
-                <StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                        <Button x:Name="ToggleHoverBtn" Content="Open: Hover" Width="106" Style="{StaticResource SubtlePillButton}" Padding="10,5" Margin="0,0,6,0" Click="ToggleHoverBtn_Click"/>
-                        <Button x:Name="CycleDelayBtn" Content="Delay: Normal" Width="114" Style="{StaticResource SubtlePillButton}" Padding="10,5" Margin="0,0,6,0" Click="CycleDelayBtn_Click"/>
-                        <Button x:Name="ToggleOsdBtn" Content="OSD Popups: On" Width="132" Style="{StaticResource SubtlePillButton}" Padding="10,5" Click="ToggleOsdBtn_Click"/>
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal">
-                        <Button x:Name="ToggleScrollVolBtn" Content="Scroll Vol: On" Width="112" Style="{StaticResource SubtlePillButton}" Padding="10,5" Margin="0,0,6,0" Click="ToggleScrollVolBtn_Click"/>
-                        <Button x:Name="ToggleAutoHideBtn" Content="Fullscreen: Auto-Hide" Width="140" Style="{StaticResource SubtlePillButton}" Padding="8,5" Margin="0,0,6,0" ToolTip="Shrink to a mini notch when a fullscreen app is active" Click="ToggleAutoHideBtn_Click"/>
-                        <Button x:Name="ToggleMaximizedAutoHideBtn" Content="Maximized: Auto-Hide" Width="146" Style="{StaticResource SubtlePillButton}" Padding="8,5" ToolTip="Shrink to a mini notch when a maximized app is active on the same monitor" Click="ToggleMaximizedAutoHideBtn_Click"/>
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                        <Button x:Name="CycleHotkeyBtn" Content="Hotkey: Alt+I" Style="{StaticResource SubtlePillButton}" Padding="10,5" Margin="0,0,6,0" Click="CycleHotkeyBtn_Click" ToolTip="Cycle the global toggle shortcut between Alt+I, Alt+J, and Alt+K"/>
-                        <Button x:Name="ToggleReduceMotionBtn"
-                                Content="Motion: Full"
-                                Style="{StaticResource SubtlePillButton}"
-                                Padding="10,5"
-                                Click="ToggleReduceMotionBtn_Click"
-                                ToolTip="Reduce or disable decorative animations"/>
-                    </StackPanel>
-                </StackPanel>
+                <WrapPanel>
+                    <Button x:Name="ToggleHoverBtn" Content="Open: Hover" Width="106" Style="{StaticResource SubtlePillButton}" Padding="10,5" Margin="0,0,6,6" Click="ToggleHoverBtn_Click"/>
+                    <Button x:Name="CycleDelayBtn" Content="Delay: Normal" Width="114" Style="{StaticResource SubtlePillButton}" Padding="10,5" Margin="0,0,6,6" Click="CycleDelayBtn_Click"/>
+                    <Button x:Name="ToggleOsdBtn" Content="OSD Popups: On" Width="132" Style="{StaticResource SubtlePillButton}" Padding="10,5" Margin="0,0,6,6" Click="ToggleOsdBtn_Click"/>
+                    <Button x:Name="ToggleScrollVolBtn" Content="Scroll Vol: On" Width="112" Style="{StaticResource SubtlePillButton}" Padding="10,5" Margin="0,0,6,6" Click="ToggleScrollVolBtn_Click"/>
+                    <Button x:Name="ToggleAutoHideBtn" Content="Fullscreen: Auto-Hide" Width="140" Style="{StaticResource SubtlePillButton}" Padding="8,5" Margin="0,0,6,6" ToolTip="Shrink to a mini notch when a fullscreen app is active" Click="ToggleAutoHideBtn_Click"/>
+                    <Button x:Name="ToggleMaximizedAutoHideBtn" Content="Maximized: Auto-Hide" Width="146" Style="{StaticResource SubtlePillButton}" Padding="8,5" Margin="0,0,6,6" ToolTip="Shrink to a mini notch when a maximized app is active on the same monitor" Click="ToggleMaximizedAutoHideBtn_Click"/>
+                    <Button x:Name="CycleHotkeyBtn" Content="Hotkey: Alt+I" Style="{StaticResource SubtlePillButton}" Padding="10,5" Margin="0,0,6,0" Click="CycleHotkeyBtn_Click" ToolTip="Cycle the global toggle shortcut between Alt+I, Alt+J, and Alt+K"/>
+                    <Button x:Name="ToggleReduceMotionBtn"
+                            Content="Motion: Full"
+                            Style="{StaticResource SubtlePillButton}"
+                            Padding="10,5"
+                            Click="ToggleReduceMotionBtn_Click"
+                            ToolTip="Reduce or disable decorative animations"/>
+                </WrapPanel>
             </Border>
 
             <!-- SECTION: PRIVACY -->
@@ -201,7 +195,8 @@
                             Margin="0,6,0,0"
                             Click="ClipRetentionBtn_Click"
                             ToolTip="Cycle automatic removal after 1, 7, or 30 days. Pinned clips expire too."/>
-                    <TextBlock Text="Capture is off by default. Saved clips remain until cleared or expired."
+                    <TextBlock x:Name="ClipboardCaptureStatusText"
+                               Text="Capture is off by default. Saved clips remain until cleared or expired."
                                Foreground="#777777"
                                FontSize="10.5"
                                TextWrapping="Wrap"
