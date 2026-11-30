@@ -36,12 +36,14 @@ Every line should print `[PASS]`. If you add logic to `Services/`, add a check f
 - **Respect focus and collapse behavior:** new text inputs must use the `FocusTextInput` / `RestoreNoActivateOnLostFocus` pattern, and new dialogs or drags must pause the collapse timer.
 - **Don't commit build output** (`bin/`, `obj/`, `release-*/`, zips).
 - **One change per pull request**, with a short description of what and why. Include a screenshot or short clip for UI changes.
+- **For releases:** keep all four version properties in `FreeIsland.csproj` aligned, update `README.md` and `CHANGELOG.md`, and add version-specific release notes. Preserve older release notes as historical records.
 
 ## Manual checklist for pull requests
 
 - [ ] `dotnet build` succeeds with no new warnings
 - [ ] `dotnet run --project FreeIsland.Tests` passes
 - [ ] Expand/collapse, `Alt+I`, and the tab you touched still work
+- [ ] For compact/media UI changes, check narrow and wide pill sizes and verify waveform seeking stays aligned
 - [ ] Tested on a fullscreen app if you touched positioning or the mini-notch
 - [ ] `CHANGELOG.md` updated under **Unreleased**
 

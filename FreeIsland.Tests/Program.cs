@@ -24,13 +24,23 @@ Directory.CreateDirectory(tempDir);
 
 try
 {
+    string atomicPath = Path.Combine(tempDir, "atomic.txt");
+    AtomicFileStorage.WriteAllText(atomicPath, "before");
+    AtomicFileStorage.WriteAllText(atomicPath, "after", keepBackup: true);
+    Assert(
+        File.ReadAllText(atomicPath) == "after" &&
+        File.ReadAllText(atomicPath + ".bak") == "before",
+        "AtomicFileStorage replaces files and retains a pre-write backup");
+
     // 1. SettingsService defaults & round-trip
     var defaults = SettingsService.Load(tempDir);
     Assert(
         defaults.FloatingTop &&
         defaults.CompactWidth == 216 &&
         Math.Abs(defaults.Opacity - 0.88) < 0.001 &&
-        defaults.AutoHideFullscreen,
+        defaults.AutoHideFullscreen &&
+        !defaults.CaptureClipboardHistory &&
+        !defaults.ReduceMotion,
         "SettingsService returns expected translucent defaults when file missing");
 
     var custom = new AppSettings
@@ -50,7 +60,10 @@ try
         ScrollVolume = false,
         ShowOsdPopups = false,
         CollapseDelayMs = 700,
-        Use24HourClock = false
+        Use24HourClock = false,
+        CaptureClipboardHistory = true,
+        ClipboardHistoryRetentionDays = 7,
+        ReduceMotion = true
     };
     SettingsService.Save(custom, tempDir);
     var reloaded = SettingsService.Load(tempDir);
@@ -70,18 +83,48 @@ try
         !reloaded.ScrollVolume &&
         !reloaded.ShowOsdPopups &&
         reloaded.CollapseDelayMs == 700 &&
-        !reloaded.Use24HourClock,
+        !reloaded.Use24HourClock &&
+        reloaded.CaptureClipboardHistory &&
+        reloaded.ClipboardHistoryRetentionDays == 7 &&
+        reloaded.ReduceMotion,
         "SettingsService round-trips all AppSettings properties");
 
-    // 2. SettingsService corrupt JSON fallback
+    File.WriteAllText(Path.Combine(tempDir, "settings.json"), "{\"CompactWidth\":220}");
+    var upgradedSettings = SettingsService.Load(tempDir);
+    Assert(
+        !upgradedSettings.CaptureClipboardHistory &&
+        upgradedSettings.ClipboardHistoryRetentionDays == 0 &&
+        !upgradedSettings.ReduceMotion,
+        "SettingsService keeps clipboard history disabled for older settings files");
+
+    // 2. SettingsService backup recovery and corrupt JSON fallback
+    SettingsService.Save(new AppSettings { CompactWidth = 230 }, tempDir);
     File.WriteAllText(Path.Combine(tempDir, "settings.json"), "{ not valid json");
     var fallback = SettingsService.Load(tempDir);
-    Assert(fallback.CompactWidth == 216, "SettingsService falls back to defaults on corrupt JSON");
+    Assert(
+        fallback.CompactWidth == 220 &&
+        SettingsService.LastLoadWarning?.Contains("recovered", StringComparison.OrdinalIgnoreCase) == true,
+        "SettingsService recovers a corrupt settings file from its backup");
+
+    File.Delete(Path.Combine(tempDir, "settings.json"));
+    fallback = SettingsService.Load(tempDir);
+    Assert(
+        fallback.CompactWidth == 220 &&
+        SettingsService.LastLoadWarning?.Contains("recovered", StringComparison.OrdinalIgnoreCase) == true,
+        "SettingsService restores settings when the primary file is missing");
+
+    File.Delete(Path.Combine(tempDir, "settings.json.bak"));
+    File.WriteAllText(Path.Combine(tempDir, "settings.json"), "{ still not valid json");
+    fallback = SettingsService.Load(tempDir);
+    Assert(
+        fallback.CompactWidth == 216 && SettingsService.LastLoadWarning is not null,
+        "SettingsService reports corrupt settings when no backup exists");
 
     // 3. ClipStorageService round-trip & pinned flag
+    var copiedAt = DateTimeOffset.UtcNow.AddHours(-2);
     var clips = new List<ClipItem>
     {
-        new("pinned snippet", "pinned snippet\nline 2", IsPinned: true),
+        new("pinned snippet", "pinned snippet\nline 2", IsPinned: true, CopiedAtUtc: copiedAt),
         new("recent snippet", "recent snippet", IsPinned: false)
     };
     ClipStorageService.Save(clips, tempDir);
@@ -90,8 +133,23 @@ try
         loadedClips.Count == 2 &&
         loadedClips[0].IsPinned &&
         loadedClips[0].FullText == "pinned snippet\nline 2" &&
+        loadedClips[0].CopiedAtUtc == copiedAt &&
         !loadedClips[1].IsPinned,
         "ClipStorageService round-trips pinned and unpinned ClipItems");
+    Assert(
+        ClipStorageService.IsExpired(
+            new ClipItem("old pinned", "old pinned", IsPinned: true, CopiedAtUtc: DateTimeOffset.UtcNow.AddDays(-8)),
+            7,
+            DateTimeOffset.UtcNow) &&
+        !ClipStorageService.IsExpired(
+            new ClipItem("recent", "recent", CopiedAtUtc: DateTimeOffset.UtcNow),
+            7,
+            DateTimeOffset.UtcNow) &&
+        !ClipStorageService.IsExpired(
+            new ClipItem("never", "never", CopiedAtUtc: DateTimeOffset.UtcNow.AddYears(-1)),
+            0,
+            DateTimeOffset.UtcNow),
+        "ClipStorageService expires old pinned and unpinned clips only when retention is enabled");
 
     // 4. NotesService round-trip
     Assert(NotesService.Load(tempDir) == string.Empty, "NotesService returns empty string when notes.txt missing");

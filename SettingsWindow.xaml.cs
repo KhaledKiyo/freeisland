@@ -1,6 +1,9 @@
+using System.IO;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using FreeIsland.Services;
 
 namespace FreeIsland;
@@ -10,7 +13,9 @@ public partial class SettingsWindow : Window
     private readonly AppSettings _settings;
     private readonly Action _onSettingsChanged;
     private readonly Action _onMonitorChanged;
+    private readonly DispatcherTimer _settingsSaveTimer;
     private bool _updatingUi;
+    private bool _settingsSavePending;
 
     public SettingsWindow(AppSettings settings, Action onSettingsChanged, Action onMonitorChanged)
     {
@@ -18,6 +23,9 @@ public partial class SettingsWindow : Window
         _settings = settings;
         _onSettingsChanged = onSettingsChanged;
         _onMonitorChanged = onMonitorChanged;
+        _settingsSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+        _settingsSaveTimer.Tick += (_, _) => SaveSettings();
+        Closing += SettingsWindow_Closing;
         RefreshUi();
     }
 
@@ -48,7 +56,7 @@ public partial class SettingsWindow : Window
         WidthSlider.Value = _settings.CompactWidth;
         WidthValueText.Text = $"{(int)_settings.CompactWidth}";
 
-        OpacitySlider.Value = Math.Round(_settings.Opacity * 100);
+        OpacitySlider.Value = Math.Round((1.0 - Math.Clamp(_settings.Opacity, 0.8, 1.0)) * 100);
         OpacityValueText.Text = $"{(int)Math.Round((1.0 - _settings.Opacity) * 100)}%";
 
         ToggleFloatingBtn.Content = _settings.FloatingTop ? "Position: Floating" : "Position: Flush";
@@ -72,9 +80,23 @@ public partial class SettingsWindow : Window
         ToggleScrollVolBtn.Content = _settings.ScrollVolume ? "Scroll Vol: On" : "Scroll Vol: Off";
         ToggleOsdBtn.Content = _settings.ShowOsdPopups ? "OSD Popups: On" : "OSD Popups: Off";
         ToggleAutoHideBtn.Content = _settings.AutoHideFullscreen ? "Fullscreen: Auto-Hide" : "Fullscreen: Stay";
+        ToggleReduceMotionBtn.Content = _settings.ReduceMotion ? "Motion: Reduced" : "Motion: Full";
+        ToggleClipboardHistoryBtn.Content = _settings.CaptureClipboardHistory
+            ? "Clipboard capture: On"
+            : "Clipboard capture: Off";
+        ClipRetentionBtn.Content = $"Clip retention: {GetRetentionLabel(_settings.ClipboardHistoryRetentionDays)}";
 
         CycleMonitorBtn.Content = GetMonitorButtonLabel();
-        ToggleStartupBtn.Content = StartupService.IsEnabled() ? "Startup: On" : "Startup: Off";
+        if (StartupService.TryGetEnabled(out bool startupEnabled, out string? startupError))
+        {
+            ToggleStartupBtn.Content = startupEnabled ? "Startup: On" : "Startup: Off";
+        }
+        else
+        {
+            ToggleStartupBtn.Content = "Startup: Unavailable";
+            SettingsStatusText.Text = $"Startup status unavailable: {startupError}";
+            SettingsStatusText.ToolTip = startupError;
+        }
 
         _updatingUi = false;
     }
@@ -87,9 +109,43 @@ public partial class SettingsWindow : Window
 
     private void SaveAndNotify()
     {
-        RefreshUi();
         _onSettingsChanged();
-        SettingsService.Save(_settings);
+        RefreshUi();
+        _settingsSavePending = true;
+        SaveSettings();
+    }
+
+    private bool SaveSettings()
+    {
+        _settingsSaveTimer.Stop();
+        if (!_settingsSavePending) return true;
+
+        try
+        {
+            SettingsService.Save(_settings);
+            _settingsSavePending = false;
+            SettingsStatusText.Text = "Settings saved";
+            SettingsStatusText.ToolTip = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SettingsStatusText.Text = "Settings could not be saved";
+            SettingsStatusText.ToolTip = ex.Message;
+            return false;
+        }
+    }
+
+    private void ScheduleSettingsSave()
+    {
+        _settingsSavePending = true;
+        _settingsSaveTimer.Stop();
+        _settingsSaveTimer.Start();
+    }
+
+    private void SettingsWindow_Closing(object? sender, CancelEventArgs e)
+    {
+        if (!SaveSettings()) e.Cancel = true;
     }
 
     private void WidthSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -98,16 +154,16 @@ public partial class SettingsWindow : Window
         _settings.CompactWidth = Math.Round(e.NewValue);
         WidthValueText.Text = $"{(int)_settings.CompactWidth}";
         _onSettingsChanged();
-        SettingsService.Save(_settings);
+        ScheduleSettingsSave();
     }
 
     private void OpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_updatingUi || !IsLoaded) return;
-        _settings.Opacity = Math.Clamp(e.NewValue / 100.0, 0.75, 1.0);
+        _settings.Opacity = 1.0 - Math.Clamp(e.NewValue / 100.0, 0.0, 0.2);
         OpacityValueText.Text = $"{(int)Math.Round((1.0 - _settings.Opacity) * 100)}%";
         _onSettingsChanged();
-        SettingsService.Save(_settings);
+        ScheduleSettingsSave();
     }
 
     private void ToggleFloatingBtn_Click(object sender, RoutedEventArgs e)
@@ -205,6 +261,38 @@ public partial class SettingsWindow : Window
         SaveAndNotify();
     }
 
+    private void ToggleReduceMotionBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.ReduceMotion = !_settings.ReduceMotion;
+        SaveAndNotify();
+    }
+
+    private void ToggleClipboardHistoryBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.CaptureClipboardHistory = !_settings.CaptureClipboardHistory;
+        SaveAndNotify();
+    }
+
+    private static string GetRetentionLabel(int days) => days switch
+    {
+        1 => "1 day",
+        7 => "7 days",
+        30 => "30 days",
+        _ => "Never"
+    };
+
+    private void ClipRetentionBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.ClipboardHistoryRetentionDays = _settings.ClipboardHistoryRetentionDays switch
+        {
+            0 => 1,
+            1 => 7,
+            7 => 30,
+            _ => 0
+        };
+        SaveAndNotify();
+    }
+
     private string GetMonitorButtonLabel()
     {
         var screens = System.Windows.Forms.Screen.AllScreens;
@@ -238,8 +326,22 @@ public partial class SettingsWindow : Window
 
     private void ToggleStartupBtn_Click(object sender, RoutedEventArgs e)
     {
-        StartupService.SetEnabled(!StartupService.IsEnabled());
+        if (!StartupService.TryGetEnabled(out bool startupEnabled, out string? readError))
+        {
+            SettingsStatusText.Text = $"Could not read startup setting: {readError}";
+            SettingsStatusText.ToolTip = readError;
+            return;
+        }
+        if (!StartupService.SetEnabled(!startupEnabled, out string? writeError))
+        {
+            SettingsStatusText.Text = $"Could not update startup setting: {writeError}";
+            SettingsStatusText.ToolTip = writeError;
+            return;
+        }
+
         RefreshUi();
+        SettingsStatusText.Text = "Startup setting updated";
+        SettingsStatusText.ToolTip = null;
     }
 
     private void ResetSettingsBtn_Click(object sender, RoutedEventArgs e)
@@ -261,6 +363,9 @@ public partial class SettingsWindow : Window
         _settings.ShowOsdPopups = defaults.ShowOsdPopups;
         _settings.CollapseDelayMs = defaults.CollapseDelayMs;
         _settings.Use24HourClock = defaults.Use24HourClock;
+        _settings.CaptureClipboardHistory = defaults.CaptureClipboardHistory;
+        _settings.ClipboardHistoryRetentionDays = defaults.ClipboardHistoryRetentionDays;
+        _settings.ReduceMotion = defaults.ReduceMotion;
 
         _onMonitorChanged();
         SaveAndNotify();

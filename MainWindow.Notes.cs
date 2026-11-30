@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -11,6 +12,7 @@ public partial class MainWindow
 {
     private bool _loadingNotes;
     private bool _notesPreviewMode;
+    private bool _notesSavePending;
 
     private void LoadNotes()
     {
@@ -47,14 +49,40 @@ public partial class MainWindow
 
     private void NotesTextBox_LostFocus(object sender, RoutedEventArgs e)
     {
+        SavePendingNotes();
         RestoreNoActivateOnLostFocus();
     }
 
     private void NotesTextBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_loadingNotes || !IsLoaded) return;
-        NotesService.Save(NotesTextBox.Text);
-        UpdateNotesStats();
+        _notesSavePending = true;
+        _notesSaveTimer.Stop();
+        _notesSaveTimer.Start();
+        UpdateNotesStats(saved: false);
+    }
+
+    private bool SavePendingNotes()
+    {
+        _notesSaveTimer.Stop();
+        if (!_notesSavePending) return true;
+
+        try
+        {
+            NotesService.Save(NotesTextBox.Text);
+            _notesSavePending = false;
+            NotesStatsText.ToolTip = null;
+            UpdateNotesStats();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _notesSavePending = true;
+            UpdateNotesStats(saved: false);
+            NotesStatsText.Text = NotesStatsText.Text.Replace("Saving...", "Save failed", StringComparison.Ordinal);
+            NotesStatsText.ToolTip = ex.Message;
+            return false;
+        }
     }
 
     private void NotesTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -191,20 +219,19 @@ public partial class MainWindow
     private void ClearNotesBtn_Click(object sender, RoutedEventArgs e)
     {
         NotesTextBox.Clear();
-        NotesService.Save(string.Empty);
-        UpdateNotesStats();
+        SavePendingNotes();
         if (_notesPreviewMode)
         {
             RefreshMarkdownPreview();
         }
     }
 
-    private void UpdateNotesStats()
+    private void UpdateNotesStats(bool saved = true)
     {
         var (chars, lines) = CountNoteStats(NotesTextBox.Text);
         string charLabel = chars == 1 ? "char" : "chars";
         string lineLabel = lines == 1 ? "line" : "lines";
-        NotesStatsText.Text = $"{chars} {charLabel} · {lines} {lineLabel} · Auto-saved";
+        NotesStatsText.Text = $"{chars} {charLabel} · {lines} {lineLabel} · {(saved ? "Auto-saved" : "Saving...")}";
     }
 
     public static (int Chars, int Lines) CountNoteStats(string? text)

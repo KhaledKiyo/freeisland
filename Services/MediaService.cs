@@ -1,4 +1,5 @@
 using System.IO;
+using System.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Windows.Media.Control;
@@ -15,12 +16,18 @@ public sealed record MediaInfo(
     Color? DominantColor,
     TimeSpan Position,
     TimeSpan Duration,
-    DateTimeOffset LastUpdated);
+    DateTimeOffset LastUpdated,
+    string? StatusMessage = null);
 
 public sealed class MediaService : IDisposable
 {
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _currentSession;
+    private string _cachedTitle = "Unknown Track";
+    private string _cachedArtist = "Unknown Artist";
+    private BitmapImage? _cachedAlbumArt;
+    private Color? _cachedDominantColor;
+    private int _metadataRefreshVersion;
 
     public event Action<MediaInfo>? MediaChanged;
 
@@ -33,9 +40,48 @@ public sealed class MediaService : IDisposable
             AttachSession(_manager.GetCurrentSession());
             await PublishCurrentStateAsync();
         }
-        catch
+        catch (Exception ex)
         {
-            MediaChanged?.Invoke(new MediaInfo("Nothing Playing", "Ready", false, false, null, null, TimeSpan.Zero, TimeSpan.Zero, DateTimeOffset.UtcNow));
+            MediaChanged?.Invoke(new MediaInfo(
+                "Nothing Playing",
+                "Ready",
+                false,
+                false,
+                null,
+                null,
+                TimeSpan.Zero,
+                TimeSpan.Zero,
+                DateTimeOffset.UtcNow,
+                $"Windows media controls could not be initialized: {ex.Message}"));
+        }
+    }
+
+    public async Task RefreshAsync()
+    {
+        try
+        {
+            if (_manager is null)
+            {
+                await InitializeAsync();
+                return;
+            }
+
+            AttachSession(_manager.GetCurrentSession());
+            await PublishCurrentStateAsync();
+        }
+        catch (Exception ex)
+        {
+            MediaChanged?.Invoke(new MediaInfo(
+                "Nothing Playing",
+                "Ready",
+                false,
+                false,
+                null,
+                null,
+                TimeSpan.Zero,
+                TimeSpan.Zero,
+                DateTimeOffset.UtcNow,
+                $"Windows media controls could not refresh after resume: {ex.Message}"));
         }
     }
 
@@ -57,6 +103,11 @@ public sealed class MediaService : IDisposable
         }
 
         _currentSession = session;
+        Interlocked.Increment(ref _metadataRefreshVersion);
+        _cachedTitle = session is null ? "Nothing Playing" : "Unknown Track";
+        _cachedArtist = session is null ? "Open Spotify or browser" : "Unknown Artist";
+        _cachedAlbumArt = null;
+        _cachedDominantColor = null;
 
         if (_currentSession is not null)
         {
@@ -77,47 +128,113 @@ public sealed class MediaService : IDisposable
         GlobalSystemMediaTransportControlsSession sender,
         PlaybackInfoChangedEventArgs args)
     {
-        _ = PublishCurrentStateAsync();
+        _ = PublishCurrentStateAsync(refreshMediaProperties: false);
     }
 
     private void OnTimelinePropertiesChanged(
         GlobalSystemMediaTransportControlsSession sender,
         TimelinePropertiesChangedEventArgs args)
     {
-        _ = PublishCurrentStateAsync();
+        _ = PublishCurrentStateAsync(refreshMediaProperties: false);
     }
 
-    public async Task PublishCurrentStateAsync()
+    public async Task PublishCurrentStateAsync(bool refreshMediaProperties = true)
     {
         var session = _currentSession;
         if (session is null)
         {
-            MediaChanged?.Invoke(new MediaInfo("Nothing Playing", "Open Spotify or browser", false, false, null, null, TimeSpan.Zero, TimeSpan.Zero, DateTimeOffset.UtcNow));
+            MediaChanged?.Invoke(new MediaInfo(
+                "Nothing Playing",
+                "Open a media player",
+                false,
+                false,
+                null,
+                null,
+                TimeSpan.Zero,
+                TimeSpan.Zero,
+                DateTimeOffset.UtcNow,
+                "No active Windows media session was found. Start a media player that supports Windows media controls."));
             return;
         }
 
+        int refreshVersion = refreshMediaProperties
+            ? Interlocked.Increment(ref _metadataRefreshVersion)
+            : Volatile.Read(ref _metadataRefreshVersion);
+
         try
         {
-            var props = await session.TryGetMediaPropertiesAsync();
+            if (refreshMediaProperties)
+            {
+                var props = await session.TryGetMediaPropertiesAsync();
+                if (!ReferenceEquals(session, _currentSession) ||
+                    refreshVersion != Volatile.Read(ref _metadataRefreshVersion))
+                {
+                    return;
+                }
+
+                string title = string.IsNullOrWhiteSpace(props?.Title) ? "Unknown Track" : props.Title;
+                string artist = string.IsNullOrWhiteSpace(props?.Artist) ? "Unknown Artist" : props.Artist;
+                BitmapImage? albumArt = await LoadAlbumArtAsync(props?.Thumbnail);
+                if (!ReferenceEquals(session, _currentSession) ||
+                    refreshVersion != Volatile.Read(ref _metadataRefreshVersion))
+                {
+                    return;
+                }
+
+                _cachedTitle = title;
+                _cachedArtist = artist;
+                _cachedAlbumArt = albumArt;
+                _cachedDominantColor = ExtractDominantColor(albumArt);
+            }
+
             var playback = session.GetPlaybackInfo();
             var timeline = session.GetTimelineProperties();
+            if (!ReferenceEquals(session, _currentSession)) return;
+
             bool isPlaying = playback.PlaybackStatus ==
                              GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
 
-            string title = string.IsNullOrWhiteSpace(props?.Title) ? "Unknown Track" : props.Title;
-            string artist = string.IsNullOrWhiteSpace(props?.Artist) ? "Unknown Artist" : props.Artist;
-            BitmapImage? art = await LoadAlbumArtAsync(props?.Thumbnail);
-            Color? dominant = ExtractDominantColor(art);
-
-            var duration = timeline?.EndTime ?? TimeSpan.Zero;
-            var position = timeline?.Position ?? TimeSpan.Zero;
+            var start = timeline?.StartTime ?? TimeSpan.Zero;
+            var end = timeline?.EndTime ?? start;
+            var duration = end > start ? end - start : TimeSpan.Zero;
+            var position = duration > TimeSpan.Zero
+                ? (timeline?.Position ?? start) - start
+                : TimeSpan.Zero;
+            position = position < TimeSpan.Zero
+                ? TimeSpan.Zero
+                : position > duration ? duration : position;
             var updated = timeline?.LastUpdatedTime ?? DateTimeOffset.UtcNow;
 
-            MediaChanged?.Invoke(new MediaInfo(title, artist, isPlaying, true, art, dominant, position, duration, updated));
+            MediaChanged?.Invoke(new MediaInfo(
+                _cachedTitle,
+                _cachedArtist,
+                isPlaying,
+                true,
+                _cachedAlbumArt,
+                _cachedDominantColor,
+                position,
+                duration,
+                updated));
         }
-        catch
+        catch (Exception ex)
         {
-            MediaChanged?.Invoke(new MediaInfo("Nothing Playing", "Ready", false, false, null, null, TimeSpan.Zero, TimeSpan.Zero, DateTimeOffset.UtcNow));
+            if (!ReferenceEquals(session, _currentSession) ||
+                (refreshMediaProperties && refreshVersion != Volatile.Read(ref _metadataRefreshVersion)))
+            {
+                return;
+            }
+
+            MediaChanged?.Invoke(new MediaInfo(
+                "Nothing Playing",
+                "Ready",
+                false,
+                false,
+                null,
+                null,
+                TimeSpan.Zero,
+                TimeSpan.Zero,
+                DateTimeOffset.UtcNow,
+                $"Windows media controls could not retrieve session information: {ex.Message}"));
         }
     }
 
@@ -228,10 +345,16 @@ public sealed class MediaService : IDisposable
 
     public async Task SeekAsync(TimeSpan position)
     {
-        if (_currentSession is not null)
-        {
-            await _currentSession.TryChangePlaybackPositionAsync(position.Ticks);
-        }
+        var session = _currentSession;
+        if (session is null) return;
+
+        var timeline = session.GetTimelineProperties();
+        var start = timeline?.StartTime ?? TimeSpan.Zero;
+        var end = timeline?.EndTime ?? start;
+        var duration = end > start ? end - start : TimeSpan.Zero;
+        if (position < TimeSpan.Zero) position = TimeSpan.Zero;
+        if (duration > TimeSpan.Zero && position > duration) position = duration;
+        await session.TryChangePlaybackPositionAsync((start + position).Ticks);
     }
 
     public void Dispose()

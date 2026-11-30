@@ -2,7 +2,7 @@
 
 A minimal, always-on-top **Dynamic Island–style utility for Windows 10 and 11**. A small charcoal pill sits at the top of your screen and expands into media controls, a clipboard history, a file shelf, quick notes, app shortcuts, system controls, and a speed test.
 
-![Version](https://img.shields.io/badge/version-v1.1.0-202020)
+![Version](https://img.shields.io/badge/version-v1.2.0-202020)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4)
 ![.NET](https://img.shields.io/badge/.NET-8-512BD4)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -15,7 +15,7 @@ A minimal, always-on-top **Dynamic Island–style utility for Windows 10 and 11*
 
 ## Install
 
-1. Download `FreeIsland-v1.1.0-windows-x64.zip` from the [Releases](../../releases) page.
+1. Download `FreeIsland-v1.2.0-windows-x64.zip` from the [Releases](../../releases) page.
 2. Extract it anywhere.
 3. Run `FreeIsland.exe`.
 
@@ -31,12 +31,12 @@ Hover the pill (or press `Alt+I`) to expand it. The tab bar switches between:
 
 | Tab | What it does |
 | :-- | :-- |
-| **Media** | Controls whatever Windows reports as playing (Spotify, browsers, VLC, …): album art, play/pause/skip, a wave-style progress bar you can click to seek, and an optional album-colour theme. |
+| **Media** | Controls whatever Windows reports as playing (Spotify, browsers, VLC, …): album art, play/pause/skip, a continuous animated wave progress bar you can click or drag to seek, and an optional album-colour theme. The compact pill keeps its 12-bar audio visualizer at every width, scaling it to fit. |
 | **Shelf** | A temporary file shelf. Drag files onto the pill (or paste with `Ctrl+V`), then drag them back out anywhere. Items are saved between sessions and show thumbnails and file details. Open, reveal in Explorer, copy, or copy the path from the item menu. Pasted clipboard images are saved as PNG files. |
-| **Clips** | Searchable clipboard history for text. Keeps your last 15 snippets, one click to copy again. Pinned clips stay at the top and are never evicted or cleared by *Clear*. |
+| **Clips** | Optional searchable clipboard history for text. Capture is off by default; enable it in Settings to collect new copies. Keeps up to 15 snippets, one click to copy again. Pinned clips stay at the top and are never evicted or cleared by *Clear*. |
 | **Notes** | An auto-saved scratchpad with Markdown editing and preview: headings, bold, italic, inline code, code blocks, quotes, bullet/numbered lists, and clickable checklists. Pressing Enter in a list continues it automatically. |
 | **Apps** | Pin `.exe` or `.lnk` shortcuts. Click to launch, drag to reorder, right-click to unpin. You can drag apps straight onto the tab. |
-| **System** | Volume and mute, screen brightness, battery/power status, Quick Snip (opens Windows screen snipping), a focus timer (5 / 15 / 25 / 45 min), and a screen **colour picker** that copies `#RRGGBB`. |
+| **System** | Volume and mute, system audio-output switching, screen brightness with availability details, battery and Wi-Fi/Ethernet status, Quick Snip, and a focus timer with 5 / 15 / 25 / 45-minute presets or a custom 1–240-minute duration. |
 | **Speed** | A quick internet speed test (ping, download, upload) against Cloudflare's speed-test endpoint, with live progress and a Stop button. |
 | **⚙ Settings** | Opens the settings window (see [Settings](#settings)). |
 
@@ -45,6 +45,7 @@ Hover the pill (or press `Alt+I`) to expand it. The tab bar switches between:
 - **Live on-screen indicators:** volume, mute, brightness, Caps Lock, Num Lock, AC/battery changes, and timer completion flash a small popup on the pill.
 - **Fullscreen mini-notch:** when a fullscreen app is on the same monitor, the island shrinks to a tiny notch (with a dot while media plays or the timer runs) so it stays out of the way.
 - **Multi-monitor:** choose which monitor the island lives on.
+- **Screen colour picker:** use the eyedropper icon on the pill to copy a screen colour as `#RRGGBB`.
 
 ---
 
@@ -70,7 +71,9 @@ Open the ⚙ tab to change:
 
 - **Appearance:** pill width, opacity, floating vs. attached to the top edge, dynamic album colour, accent colour.
 - **Compact pill info:** show nothing, the time, volume, brightness, or battery on the pill; 12h / 24h clock.
-- **Behavior:** open on hover or on click, collapse delay, on-screen popups on/off, scroll-to-change-volume on/off, auto-hide in fullscreen.
+- **Behavior:** open on hover or on click, collapse delay, on-screen popups on/off, scroll-to-change-volume on/off, auto-hide in fullscreen, and reduced motion.
+- **Privacy:** clipboard text capture is off by default and can be enabled in Settings. Turning it off stops monitoring; saved clips remain until manually cleared or expired by the selected retention period.
+- **Keyboard:** `Alt+I` opens the island, `Ctrl+Tab` / `Ctrl+Shift+Tab` moves between tabs, and `Esc` collapses it.
 - **System:** choose the monitor, launch at startup.
 - **Reset Defaults** and **Quit FreeIsland** buttons.
 
@@ -80,20 +83,21 @@ Open the ⚙ tab to change:
 
 FreeIsland has no account, no telemetry, and no cloud sync.
 
-**Network:** the *only* network traffic is the **Speed** tab, and only when you press Run. It talks to `speed.cloudflare.com` to measure ping, download, and upload.
+**Network:** the System tab checks local network-interface status to label Wi-Fi, Ethernet, or offline; it does not collect SSIDs or addresses. The *only* network traffic is the **Speed** tab, and only when you press Run. It talks to `speed.cloudflare.com` to measure ping, download, and upload.
 
 **Stored locally** in `%LocalAppData%\FreeIsland\`:
 
 | File | Contents |
 | :-- | :-- |
 | `settings.json` | Your settings |
-| `clips.json` | Clipboard history and pinned state |
+| `settings.json.bak` | Previous settings file, used for recovery if the latest settings become unreadable |
+| `clips.json` | Clipboard history, copy timestamps, and pinned state |
 | `notes.txt` | Your quick notes |
 | `shelf.json` | Shelf item list |
 | `ShelfDrops\` | PNGs created when you paste an image into the shelf |
 | `apps.json` | Pinned apps |
 
-Heads-up: clipboard history and notes are stored as **plain text**. If you copy passwords or other secrets, use *Clear* in the Clips tab (it keeps pinned items; the menu also offers *Clear All (incl. pinned)*) or delete `clips.json`. If you enable *Startup*, FreeIsland adds a value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; turning it off removes it.
+Heads-up: clipboard history (when enabled) and notes are stored as **plain text**. FreeIsland does not read the clipboard at startup. Capture can be set to expire clips after 1, 7, or 30 days (including pinned clips), or never. If you copy passwords or other secrets, leave capture off or use *Clear All* in the Clips tab. Settings writes keep a `settings.json.bak` recovery copy. If you enable *Startup*, FreeIsland adds a value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; turning it off removes it.
 
 To reset everything, quit FreeIsland and delete the `FreeIsland` folder above.
 
@@ -142,10 +146,10 @@ dotnet publish FreeIsland.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true `
   -p:IncludeNativeLibrariesForSelfExtract=true `
   -p:EnableCompressionInSingleFile=true `
-  -o release-v1.1.0
+  -o release-v1.2.0
 ```
 
-Zip the output as `FreeIsland-v1.1.0-windows-x64.zip` for a release.
+Zip the output as `FreeIsland-v1.2.0-windows-x64.zip` for a release.
 
 ---
 

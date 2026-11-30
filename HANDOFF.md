@@ -3,7 +3,7 @@
 > Read this before editing. It is the map of the codebase and the list of rules that are easy to break by accident.
 > For what the app does from a user's point of view, see [README.md](README.md).
 
-**Current version:** 1.1.0  **Stack:** C# / .NET 8, WPF (WinForms only for tray + screen info), **zero NuGet packages**  **Target:** `net8.0-windows10.0.19041.0`, Windows x64
+**Current version:** 1.2.0  **Stack:** C# / .NET 8, WPF (WinForms only for tray + screen info), **zero NuGet packages**  **Target:** `net8.0-windows10.0.19041.0`, Windows x64
 
 FreeIsland is a minimal `#202020` Dynamic Island / notch utility. A fixed-size transparent window hosts one animated border (`IslandBorder`) that morphs between a compact pill, an expanded panel with tabs, a fullscreen mini-notch, and a short OSD popup.
 
@@ -45,7 +45,7 @@ FreeIsland is a minimal `#202020` Dynamic Island / notch utility. A fixed-size t
 | `FreeIsland.csproj` | Project config (see §1). |
 | `App.xaml` / `.cs` | `ShutdownMode="OnExplicitShutdown"`, global dark styles (`MinimalIconButton`, `PrimaryActionButton`, `SubtlePillButton`, `MinimalTabButton`, `MinimalSlider`, `DarkMenuItemStyle`, …), tray lifecycle. |
 | `MainWindow.xaml` / `.xaml.cs` | Fixed-bounds transparent window; `IslandBorder` animation; tab selection; multi-monitor positioning; dynamic colour theming; hover/collapse timing; settings-window launch; colour-picker launch; defines `ClipItem`. |
-| `MainWindow.Media.cs` | SMTC controller UI, sine-wave progress, click-to-seek, 3-bar equalizer. |
+| `MainWindow.Media.cs` | SMTC controller UI, shared animated waveform for played/unplayed progress, click-and-drag seeking, and a width-adaptive 12-bar audio-reactive compact visualizer. |
 | `MainWindow.Shelf.cs` | Shelf: drag in/out, thumbnails and file details, reveal/open/copy/copy-path, `Ctrl+V` paste (files or image), remove-missing, clear, persistence. |
 | `MainWindow.Clips.cs` | Clipboard history list, search filter (`ICollectionView`), pin/unpin, one-click copy, **15-item cap** (`SortAndTrimClips`), *Clear* (keeps pinned) vs *Clear All*. |
 | `MainWindow.Notes.cs` | Notes editor + Markdown preview toggle, `Ctrl+B/I/K`, toolbar buttons (wrap/prefix), smart Enter in lists, stats; temporarily clears `WS_EX_NOACTIVATE` while editing. |
@@ -98,9 +98,12 @@ Every storage service swallows I/O and JSON errors (returns defaults / ignores w
 ## 5. Design & technical constraints (read before editing)
 
 - **Visual style:** minimal `#202020` charcoal, crisp vector `Path` icons (no emoji icons), `Segoe UI Variable Text`, `Typography.NumeralAlignment="Tabular"` for numbers.
+- **Compact media layout:** `CompactWidth` ranges from 100 to 280. Keep all 12 audio-reactive visualizer bars visible at every width; scale bar width, spacing, and height to fit. Badge metrics should be omitted as whole items rather than clipped.
+- **Wave progress:** show played time as an animated waveform and unplayed time as a steady line, with both clipped at the seek position. Rebuild geometry whenever its cached size differs from `WaveProgressHost.ActualWidth` / `ActualHeight`. SMTC timeline positions are normalized to elapsed time relative to `StartTime`, including when seeking.
 - **No `DropShadowEffect`** on `IslandBorder`. On `AllowsTransparency="True"` windows it produces a muddy, clipped halo.
 - **No `SetWindowRgn` and no Acrylic/blur-behind.** `SetWindowRgn` breaks WPF layered-window rendering; `DwmEnableBlurBehindWindow` doesn't blur here on Windows 10/11.
 - **Window sizing:** `MainWindow` stays fixed at `376 × 172` with `Background="Transparent"` (clicks outside `IslandBorder` pass through). Only `IslandBorder`'s `Width`/`Height` animate (120 fps), to avoid `UpdateLayeredWindow` resize lag. Never resize the window itself to animate.
+- **Fullscreen mini-notch transition:** Keep the island's corners symmetric while scaling down to the short notch; apply its square-top/rounded-bottom corner radius only after the size animation completes to avoid a triangular pinch.
 - **WMI:** don't use C# `dynamic` with `WbemScripting.SWbemLocator` on .NET 8. Its COM-interop call-site cache throws `0x80004005` on repeated calls. Use `Type.InvokeMember` as in `BrightnessService`.
 - **Focus behaviour:** `WS_EX_NOACTIVATE` is on by default so clicking the island never steals focus. Only text inputs (`NotesTextBox`, `ClipsSearchBox`) clear it temporarily via `FocusTextInput` and restore it in `RestoreNoActivateOnLostFocus`. Any new text input must follow the same pattern.
 - **Collapse logic:** the island auto-collapses on a timer. Anything that opens a modal (file dialog) or starts a drag must set the corresponding flag (`_isDialogOpen`, `_isDraggingOver`, `_isDraggingApp`, …) and stop `_collapseTimer`, or the island will vanish mid-operation. See `AddAppBtn_Click` and `AppItem_MouseMove` for the pattern.
@@ -115,7 +118,7 @@ Every storage service swallows I/O and JSON errors (returns defaults / ignores w
 
 **Covered:** `SettingsService` (defaults, round-trip, corrupt JSON), `NotesService`, `ClipStorageService`, `AppShortcutService`, `ShelfStorageService` (incl. corrupt JSON, `FormatBytes`), `FullscreenService` and `LockKeyService` (construct/dispose), `MarkdownService` (blocks, inlines, checklist toggle, smart Enter).
 
-**Not covered:** all UI/XAML, the animation/state machine in `MainWindow`, `SpeedTestService` (needs network), `MediaService`, `AudioService`, `BrightnessService`, `HotkeyService`, `StartupService`, `MarkdownRenderer`. Manual smoke test before release: expand/collapse, each tab, `Alt+I`, drag a file in and out, copy text and see it in Clips, type in Notes and toggle preview, pin and launch an app, run a speed test, fullscreen a video and confirm the mini-notch.
+**Not covered:** all UI/XAML, the animation/state machine in `MainWindow`, `SpeedTestService` (needs network), `MediaService`, `AudioService`, `BrightnessService`, `HotkeyService`, `StartupService`, `MarkdownRenderer`. Manual smoke test before release: expand/collapse, each tab, `Alt+I`, resize the compact pill at narrow and wide settings while media plays, verify badges remain readable, click and drag the media waveform to seek, drag a file in and out, copy text and see it in Clips, type in Notes and toggle preview, pin and launch an app, run a speed test, fullscreen a video and confirm the mini-notch.
 
 When adding logic, prefer putting it in `Services/` as pure functions (like `MarkdownService`) so it can be checked in `Program.cs` without any UI.
 
@@ -125,7 +128,6 @@ When adding logic, prefer putting it in `Services/` as pure functions (like `Mar
 
 Things a reviewer would notice, so nobody has to rediscover them:
 
-- **Stale version strings:** `SpeedTestService` sends the User-Agent `FreeIsland/1.0` even though the app is 1.1.0. Consider reading the assembly version.
 - **Version is repeated by hand** in `.csproj`, the README badge/download name/publish folder, and release notes. A single source of truth would remove drift.
 - **Silent failures:** the global hotkey (`RegisterHotKey`) fails silently if `Alt+I` is taken, and all storage `catch` blocks are empty. There is no logging.
 - **Clipboard history is text-only and unencrypted**, and `notes.txt` is plain text.
@@ -140,7 +142,7 @@ Things a reviewer would notice, so nobody has to rediscover them:
 ## 8. Release checklist
 
 1. Bump the version in `FreeIsland.csproj` (all four properties).
-2. Update `CHANGELOG.md`, add `RELEASE_NOTES_vX.Y.Z.md`, and update the version badge and download filename in `README.md`.
+2. Update `CHANGELOG.md`, add `RELEASE_NOTES_vX.Y.Z.md`, and update the version badge, download filename, and publish folder in `README.md`.
 3. `dotnet run --project FreeIsland.Tests`: everything `[PASS]`.
 4. Manual smoke test (see §6).
 5. Publish:

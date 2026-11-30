@@ -21,6 +21,9 @@ public sealed class AppSettings
     public bool ShowOsdPopups { get; set; } = true;
     public int CollapseDelayMs { get; set; } = 320;
     public bool Use24HourClock { get; set; } = true;
+    public bool CaptureClipboardHistory { get; set; }
+    public int ClipboardHistoryRetentionDays { get; set; }
+    public bool ReduceMotion { get; set; }
 }
 
 public static class SettingsService
@@ -32,22 +35,47 @@ public static class SettingsService
     private static readonly string SettingsPath = Path.Combine(SettingsDir, "settings.json");
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    public static string? LastLoadWarning { get; private set; }
 
     public static AppSettings Load(string? baseDir = null)
     {
         var path = baseDir is null ? SettingsPath : Path.Combine(baseDir, "settings.json");
+        LastLoadWarning = null;
+        if (!File.Exists(path) && !File.Exists(path + ".bak")) return new AppSettings();
+
         try
         {
-            if (File.Exists(path))
-            {
-                var json = File.ReadAllText(path);
-                var loaded = JsonSerializer.Deserialize<AppSettings>(json);
-                if (loaded is not null) return loaded;
-            }
+            return DeserializeSettings(File.ReadAllText(path));
         }
-        catch
+        catch (Exception primaryError) when (IsSettingsReadError(primaryError))
         {
-            // Fallback to defaults
+            string backupPath = path + ".bak";
+            try
+            {
+                if (File.Exists(backupPath))
+                {
+                    string backupJson = File.ReadAllText(backupPath);
+                    var recovered = DeserializeSettings(backupJson);
+                    try
+                    {
+                        AtomicFileStorage.WriteAllText(path, backupJson);
+                        LastLoadWarning = "Settings were recovered from the backup file.";
+                    }
+                    catch (Exception restoreError) when (restoreError is IOException or UnauthorizedAccessException)
+                    {
+                        LastLoadWarning = $"Settings were recovered from backup but could not be restored: {restoreError.Message}";
+                    }
+
+                    return recovered;
+                }
+            }
+            catch (Exception backupError) when (IsSettingsReadError(backupError))
+            {
+                LastLoadWarning = $"Settings and backup could not be read. Defaults were loaded. {backupError.Message}";
+                return new AppSettings();
+            }
+
+            LastLoadWarning = $"Settings could not be read and no valid backup was found. Defaults were loaded. {primaryError.Message}";
         }
 
         return new AppSettings();
@@ -57,15 +85,14 @@ public static class SettingsService
     {
         var dir = baseDir ?? SettingsDir;
         var path = Path.Combine(dir, "settings.json");
-        try
-        {
-            Directory.CreateDirectory(dir);
-            var json = JsonSerializer.Serialize(settings, JsonOptions);
-            File.WriteAllText(path, json);
-        }
-        catch
-        {
-            // Ignore write errors
-        }
+        var json = JsonSerializer.Serialize(settings, JsonOptions);
+        AtomicFileStorage.WriteAllText(path, json, keepBackup: true);
     }
+
+    private static AppSettings DeserializeSettings(string json) =>
+        JsonSerializer.Deserialize<AppSettings>(json)
+        ?? throw new JsonException("The settings file did not contain a settings object.");
+
+    private static bool IsSettingsReadError(Exception error) =>
+        error is IOException or UnauthorizedAccessException or JsonException;
 }

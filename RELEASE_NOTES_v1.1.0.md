@@ -18,3 +18,7 @@
 - Platform: Windows x64
 - Supported base: Windows 10 19041+ / Windows 11
 - Distribution: standalone single-file executable
+
+> Follow-up fixes and features are tracked in [CHANGELOG.md](CHANGELOG.md); they are not part of the v1.1.0 download.
+
+Latest release: [FreeIsland v1.2.0](RELEASE_NOTES_v1.2.0.md).

@@ -6,12 +6,23 @@ All notable changes to FreeIsland are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-30
+
 ### Added
-- `LICENSE` (MIT), `CONTRIBUTING.md`, and this changelog.
+- MIT license, contribution guidelines, and the project changelog.
+- A width-adaptive 12-bar compact-pill audio visualizer that stays consistent from the narrowest to the widest pill and preserves complete badge items.
+- System audio-output switching, clearer brightness availability, battery/network status, and a configurable focus timer.
+- Optional clipboard-history capture with retention controls and recovery-safe settings storage.
+- Build output and local publish folders are ignored by Git.
 
 ### Changed
-- Rewrote `README.md` and `HANDOFF.md` to cover every current tab, the data files, privacy notes, and the release process.
-- `.gitignore` now ignores `bin/` and `obj/` in every project (previously only the repository root), plus local publish output.
+- Fullscreen auto-hide now keeps the island's corners evenly rounded during the collapse animation and applies the mini-notch shape after resizing, preventing a triangular pinch.
+- The media progress bar uses an animated wave for played time and a steady line for unplayed time, keeping the remaining track continuous.
+- Compact media seeking supports click-and-drag, with the current position and waveform staying aligned as the panel resizes.
+- Wave geometry now rebuilds against the live host size, and media timelines with nonzero start offsets use elapsed duration and seek positions consistently.
+- Rewrote `README.md` and `HANDOFF.md` to cover every current tab, the data files, privacy notes, and release process.
+- `.gitignore` ignores `bin/` and `obj/` in every project, plus local publish output.
+- Speed-test requests now identify the running app version in their User-Agent.
 
 ## [1.1.0]
 
@@ -39,6 +50,7 @@ Initial release.
 - Multi-monitor positioning.
 - Persistent appearance and behavior settings.
 
-[Unreleased]: ../../compare/v1.1.0...HEAD
+[Unreleased]: ../../compare/v1.2.0...HEAD
+[1.2.0]: ../../releases/tag/v1.2.0
 [1.1.0]: ../../releases/tag/v1.1.0
 [1.0.0]: ../../releases/tag/v1.0.0

@@ -50,6 +50,8 @@ public sealed class BrightnessService : IDisposable
     private DateTime _suppressPollUntil = DateTime.MinValue;
 
     public bool IsSupported { get; private set; }
+    public string UnsupportedReason { get; private set; } =
+        "Brightness control is unavailable for the selected display.";
     public event Action<int>? BrightnessChanged;
 
     public void Initialize(IntPtr hwnd)
@@ -58,10 +60,11 @@ public sealed class BrightnessService : IDisposable
         {
             _useWmi = true;
             IsSupported = true;
+            UnsupportedReason = string.Empty;
             _lastBrightness = GetBrightness();
             _pollTimer = new DispatcherTimer(DispatcherPriority.Background)
             {
-                Interval = TimeSpan.FromMilliseconds(450)
+                Interval = TimeSpan.FromSeconds(2)
             };
             _pollTimer.Tick += (_, _) => PollWmiBrightness();
             _pollTimer.Start();
@@ -72,10 +75,20 @@ public sealed class BrightnessService : IDisposable
         {
             _useWmi = false;
             IsSupported = true;
+            UnsupportedReason = string.Empty;
             return;
         }
 
         IsSupported = false;
+        UnsupportedReason = "This display does not expose brightness control through Windows or DDC/CI.";
+    }
+
+    public void Refresh(IntPtr hwnd)
+    {
+        Dispose();
+        IsSupported = false;
+        _lastBrightness = -1;
+        Initialize(hwnd);
     }
 
     private bool TryInitWmi()

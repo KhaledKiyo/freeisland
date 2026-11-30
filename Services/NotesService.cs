@@ -29,14 +29,6 @@ public static class NotesService
     {
         var dir = baseDir ?? NotesDir;
         var path = Path.Combine(dir, "notes.txt");
-        try
-        {
-            Directory.CreateDirectory(dir);
-            File.WriteAllText(path, text);
-        }
-        catch
-        {
-            // Ignore write errors
-        }
+        AtomicFileStorage.WriteAllText(path, text);
     }
 }

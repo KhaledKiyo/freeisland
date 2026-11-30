@@ -12,6 +12,11 @@ public static class ClipStorageService
     private static readonly string ClipsPath = Path.Combine(ClipsDir, "clips.json");
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
+    public static bool IsExpired(ClipItem clip, int retentionDays, DateTimeOffset nowUtc) =>
+        retentionDays > 0 &&
+        clip.CopiedAtUtc != default &&
+        clip.CopiedAtUtc < nowUtc.AddDays(-retentionDays);
+
     public static List<ClipItem> Load(string? baseDir = null)
     {
         var path = baseDir is null ? ClipsPath : Path.Combine(baseDir, "clips.json");
@@ -35,15 +40,7 @@ public static class ClipStorageService
     {
         var dir = baseDir ?? ClipsDir;
         var path = Path.Combine(dir, "clips.json");
-        try
-        {
-            Directory.CreateDirectory(dir);
-            var json = JsonSerializer.Serialize(clips.ToList(), JsonOptions);
-            File.WriteAllText(path, json);
-        }
-        catch
-        {
-            // Ignore write errors
-        }
+        var json = JsonSerializer.Serialize(clips.ToList(), JsonOptions);
+        AtomicFileStorage.WriteAllText(path, json);
     }
 }

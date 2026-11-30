@@ -36,7 +36,10 @@ public sealed class SpeedTestService : IDisposable
         {
             Timeout = TimeSpan.FromSeconds(15)
         };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("FreeIsland/1.0");
+        var version = typeof(SpeedTestService).Assembly.GetName().Version
+            ?? throw new InvalidOperationException("The FreeIsland assembly version is unavailable.");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd(
+            $"FreeIsland/{version.Major}.{version.Minor}.{version.Build}");
     }
 
     public async Task<SpeedTestProgress> RunAsync(

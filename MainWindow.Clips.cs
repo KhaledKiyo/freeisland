@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -14,15 +15,26 @@ public partial class MainWindow
     private void LoadSavedClips()
     {
         var saved = ClipStorageService.Load();
+        bool migratedLegacyClips = false;
         foreach (var clip in saved)
         {
-            _clipHistory.Add(clip);
+            if (clip.CopiedAtUtc == default)
+            {
+                _clipHistory.Add(clip with { CopiedAtUtc = DateTimeOffset.UtcNow });
+                migratedLegacyClips = true;
+            }
+            else
+            {
+                _clipHistory.Add(clip);
+            }
         }
 
         _clipsView = CollectionViewSource.GetDefaultView(_clipHistory);
         _clipsView.Filter = FilterClipItem;
 
         SortAndTrimClips();
+        if (migratedLegacyClips) SaveClipHistory();
+        ExpireOldClips();
         UpdateClipsHeader();
     }
 
@@ -36,6 +48,8 @@ public partial class MainWindow
 
     private void OnClipboardTextCopied(string text)
     {
+        if (!_settings.CaptureClipboardHistory) return;
+
         Dispatcher.Invoke(() =>
         {
             var existing = _clipHistory.FirstOrDefault(c => c.FullText == text);
@@ -45,12 +59,32 @@ public partial class MainWindow
 
             string preview = string.Join(" ", text.Split(['\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries));
             int insertIndex = wasPinned ? 0 : _clipHistory.Count(c => c.IsPinned);
-            _clipHistory.Insert(insertIndex, new ClipItem(preview, text, wasPinned));
+            _clipHistory.Insert(insertIndex, new ClipItem(preview, text, wasPinned, DateTimeOffset.UtcNow));
 
             SortAndTrimClips();
             UpdateClipsHeader();
-            ClipStorageService.Save(_clipHistory);
+            SaveClipHistory();
         });
+    }
+
+    private bool SaveClipHistory()
+    {
+        try
+        {
+            ClipStorageService.Save(_clipHistory);
+            if (ClipsStatusText.Text == "Clipboard history couldn't be saved")
+            {
+                ClipsStatusText.Text = "Click any clip to copy";
+                ClipsStatusText.ToolTip = null;
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ClipsStatusText.Text = "Clipboard history couldn't be saved";
+            ClipsStatusText.ToolTip = ex.Message;
+            return false;
+        }
     }
 
     private async Task CopyClipTextAsync(string text)
@@ -58,7 +92,8 @@ public partial class MainWindow
         _clipboardService.CopyText(text);
         ClipsStatusText.Text = "Copied to clipboard";
         await Task.Delay(1200);
-        ClipsStatusText.Text = "Click any clip to copy";
+        if (ClipsStatusText.Text == "Copied to clipboard")
+            ClipsStatusText.Text = "Click any clip to copy";
     }
 
     private async void ClipItem_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -123,7 +158,7 @@ public partial class MainWindow
 
         SortAndTrimClips();
         UpdateClipsHeader();
-        ClipStorageService.Save(_clipHistory);
+        SaveClipHistory();
     }
 
     private void RemoveClipItem_Click(object sender, RoutedEventArgs e)
@@ -136,7 +171,7 @@ public partial class MainWindow
         {
             _clipHistory.Remove(item);
             UpdateClipsHeader();
-            ClipStorageService.Save(_clipHistory);
+            SaveClipHistory();
         }
     }
 
@@ -148,14 +183,35 @@ public partial class MainWindow
                 _clipHistory.RemoveAt(i);
         }
         UpdateClipsHeader();
-        ClipStorageService.Save(_clipHistory);
+        SaveClipHistory();
     }
 
     private void ClearAllClips_Click(object sender, RoutedEventArgs e)
     {
+        if (_clipHistory.Count == 0) return;
+
+        _isDialogOpen = true;
+        ClearAllConfirmationOverlay.Visibility = Visibility.Visible;
+        ClearAllCancelBtn.Focus();
+    }
+
+    private void ClearAllCancelBtn_Click(object sender, RoutedEventArgs e)
+    {
+        CloseClearAllConfirmation();
+    }
+
+    private void ClearAllConfirmBtn_Click(object sender, RoutedEventArgs e)
+    {
+        CloseClearAllConfirmation();
         _clipHistory.Clear();
         UpdateClipsHeader();
-        ClipStorageService.Save(_clipHistory);
+        SaveClipHistory();
+    }
+
+    private void CloseClearAllConfirmation()
+    {
+        ClearAllConfirmationOverlay.Visibility = Visibility.Collapsed;
+        _isDialogOpen = false;
     }
 
     private void SortAndTrimClips()
@@ -182,7 +238,9 @@ public partial class MainWindow
         bool hasVisible = _clipsView is null ? hasAny : !_clipsView.IsEmpty;
         ClipsEmptyHint.Text = hasAny && !hasVisible
             ? "No matching clips"
-            : "Copy any text anywhere and it will appear here";
+            : _settings.CaptureClipboardHistory
+                ? "Copy text anywhere and it will appear here"
+                : "Clipboard history is off. Enable it in Settings to collect new copies.";
         ClipsEmptyHint.Visibility = hasVisible ? Visibility.Collapsed : Visibility.Visible;
         TabClipsBtn.Content = hasAny ? $"Clips ({_clipHistory.Count})" : "Clips";
     }

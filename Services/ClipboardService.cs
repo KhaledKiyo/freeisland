@@ -21,6 +21,7 @@ public sealed class ClipboardService : IDisposable
     private bool _suppressNext;
 
     public event Action<string>? TextCopied;
+    public bool IsMonitoring { get; private set; }
 
     public void Initialize(Window window)
     {
@@ -29,17 +30,29 @@ public sealed class ClipboardService : IDisposable
 
         _hwndSource = HwndSource.FromHwnd(_hwnd);
         _hwndSource?.AddHook(WndProc);
-        AddClipboardFormatListener(_hwnd);
+    }
 
-        // Seed with current clipboard text if available
-        TryReadClipboard();
+    public bool SetMonitoring(bool enabled)
+    {
+        if (_hwnd == IntPtr.Zero) return !enabled;
+        if (enabled == IsMonitoring) return true;
+
+        bool updated = enabled
+            ? AddClipboardFormatListener(_hwnd)
+            : RemoveClipboardFormatListener(_hwnd);
+        if (updated)
+        {
+            IsMonitoring = enabled;
+        }
+
+        return updated;
     }
 
     public void CopyText(string text)
     {
         try
         {
-            _suppressNext = true;
+            _suppressNext = IsMonitoring;
             Clipboard.SetText(text);
         }
         catch
@@ -50,7 +63,7 @@ public sealed class ClipboardService : IDisposable
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WmClipboardUpdate)
+        if (msg == WmClipboardUpdate && IsMonitoring)
         {
             if (_suppressNext)
             {
@@ -85,9 +98,13 @@ public sealed class ClipboardService : IDisposable
 
     public void Dispose()
     {
-        if (_hwnd != IntPtr.Zero)
+        if (_hwnd != IntPtr.Zero && IsMonitoring)
         {
             RemoveClipboardFormatListener(_hwnd);
+            IsMonitoring = false;
+        }
+        if (_hwnd != IntPtr.Zero)
+        {
             _hwnd = IntPtr.Zero;
         }
         _hwndSource?.RemoveHook(WndProc);

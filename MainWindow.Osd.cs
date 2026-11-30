@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Media;
+using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -75,6 +77,21 @@ public partial class MainWindow
 
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
     {
+        if (e.Mode == PowerModes.Resume)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (!IsLoaded) return;
+                CenterAtTop();
+                _lastPowerLineOnline = System.Windows.Forms.SystemInformation.PowerStatus.PowerLineStatus ==
+                                       System.Windows.Forms.PowerLineStatus.Online;
+                _brightnessService.Refresh(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+                RefreshSystemControls();
+                UpdateFullscreenVisibility();
+                _ = _mediaService.RefreshAsync();
+            });
+            return;
+        }
         if (e.Mode != PowerModes.StatusChange) return;
 
         Dispatcher.Invoke(() =>
@@ -97,6 +114,18 @@ public partial class MainWindow
         });
     }
 
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!IsLoaded) return;
+            CenterAtTop();
+            _brightnessService.Refresh(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+            RefreshSystemControls();
+            UpdateFullscreenVisibility();
+        });
+    }
+
     private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_updatingVolumeFromOs || !IsLoaded) return;
@@ -115,14 +144,87 @@ public partial class MainWindow
             BrightnessSlider.Value = b;
             _updatingBrightnessFromOs = false;
             BrightnessSlider.IsEnabled = true;
+            BrightnessSlider.ToolTip = null;
+            BrightnessPercentText.ToolTip = null;
+            BrightnessSlider.Visibility = Visibility.Visible;
+            BrightnessUnavailableText.Visibility = Visibility.Collapsed;
             BrightnessPercentText.Text = $"{b}%";
         }
         else
         {
-            BrightnessSlider.IsEnabled = false;
+            BrightnessSlider.Visibility = Visibility.Collapsed;
+            BrightnessUnavailableText.Visibility = Visibility.Visible;
             BrightnessPercentText.Text = "N/A";
+            BrightnessUnavailableText.ToolTip = _brightnessService.UnsupportedReason;
+            BrightnessPercentText.ToolTip = _brightnessService.UnsupportedReason;
         }
 
+        RefreshAudioOutputDevices();
+        RefreshSystemStatus();
+    }
+
+    private void RefreshAudioOutputDevices()
+    {
+        _updatingAudioOutputSelection = true;
+        try
+        {
+            AudioOutputStatusText.Visibility = Visibility.Collapsed;
+            AudioOutputCombo.ToolTip = "Choose the system audio output device";
+            var devices = _audioService.GetOutputDevices();
+            AudioOutputCombo.ItemsSource = devices;
+            AudioOutputCombo.SelectedValue = _audioService.GetDefaultOutputDeviceId();
+            AudioOutputCombo.IsEnabled = devices.Count > 0;
+            if (devices.Count == 0)
+            {
+                AudioOutputStatusText.Text = "No active audio output devices found.";
+                AudioOutputStatusText.Visibility = Visibility.Visible;
+            }
+            else if (!_audioService.IsInitialized && !string.IsNullOrWhiteSpace(_audioService.InitializationError))
+            {
+                AudioOutputStatusText.Text = $"Volume controls unavailable: {_audioService.InitializationError}";
+                AudioOutputStatusText.Visibility = Visibility.Visible;
+            }
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException)
+        {
+            AudioOutputCombo.ItemsSource = null;
+            AudioOutputCombo.SelectedIndex = -1;
+            AudioOutputCombo.IsEnabled = false;
+            AudioOutputCombo.ToolTip = ex.Message;
+            AudioOutputStatusText.Text = $"Audio outputs unavailable: {ex.Message}";
+            AudioOutputStatusText.Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            _updatingAudioOutputSelection = false;
+        }
+    }
+
+    private void AudioOutputCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_updatingAudioOutputSelection || !IsLoaded || AudioOutputCombo.SelectedValue is not string deviceId)
+            return;
+
+        try
+        {
+            _audioService.SetDefaultOutputDevice(deviceId);
+            _audioService.Initialize();
+            if (!_audioService.IsInitialized)
+                throw new InvalidOperationException(_audioService.InitializationError ?? "Windows could not initialize the selected audio output.");
+
+            RefreshAudioOutputDevices();
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            _audioService.Initialize();
+            RefreshAudioOutputDevices();
+            AudioOutputStatusText.Text = $"Could not switch audio output: {ex.Message}";
+            AudioOutputStatusText.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void RefreshSystemStatus()
+    {
         var power = System.Windows.Forms.SystemInformation.PowerStatus;
         if (power.BatteryChargeStatus.HasFlag(System.Windows.Forms.BatteryChargeStatus.NoSystemBattery))
         {
@@ -130,9 +232,43 @@ public partial class MainWindow
         }
         else
         {
-            int pct = (int)Math.Round(power.BatteryLifePercent * 100);
-            bool charging = power.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Online;
-            BatteryStatusText.Text = charging ? $"{pct}% Charging" : $"{pct}% Battery";
+            float batteryLifePercent = power.BatteryLifePercent;
+            string percentage = float.IsFinite(batteryLifePercent) && batteryLifePercent is >= 0 and <= 1
+                ? $"{(int)Math.Round(batteryLifePercent * 100)}%"
+                : "Battery";
+            bool onPower = power.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Online;
+            bool charging = power.BatteryChargeStatus.HasFlag(System.Windows.Forms.BatteryChargeStatus.Charging);
+            string powerState = onPower ? (charging ? "Charging" : "Plugged in") : "On battery";
+            TimeSpan remainingTime = power.BatteryLifeRemaining > 0
+                ? TimeSpan.FromSeconds(power.BatteryLifeRemaining)
+                : TimeSpan.Zero;
+            string remaining = !onPower && remainingTime > TimeSpan.Zero
+                ? $" · {(int)remainingTime.TotalHours}h {remainingTime.Minutes}m left"
+                : string.Empty;
+            BatteryStatusText.Text = $"{percentage} {powerState}{remaining}";
+        }
+
+        NetworkStatusText.Text = GetNetworkStatus();
+    }
+
+    private static string GetNetworkStatus()
+    {
+        try
+        {
+            if (!NetworkInterface.GetIsNetworkAvailable())
+                return "Offline";
+
+            var activeInterfaces = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(networkInterface => networkInterface.OperationalStatus == OperationalStatus.Up);
+            if (activeInterfaces.Any(networkInterface => networkInterface.NetworkInterfaceType == NetworkInterfaceType.Wireless80211))
+                return "Wi-Fi";
+            if (activeInterfaces.Any(networkInterface => networkInterface.NetworkInterfaceType == NetworkInterfaceType.Ethernet))
+                return "Ethernet";
+            return "Connected";
+        }
+        catch (NetworkInformationException)
+        {
+            return "Unavailable";
         }
     }
 
@@ -184,11 +320,47 @@ public partial class MainWindow
         if (sender is not FrameworkElement { Tag: string raw } || !int.TryParse(raw, out int minutes))
             return;
 
+        TimerOptionsPopup.IsOpen = false;
         _focusTimer.Stop();
         _focusRunning = false;
         _focusPresetMinutes = minutes;
         _focusRemaining = TimeSpan.FromMinutes(minutes);
         UpdateTimerUi();
+    }
+
+    private void TimerOptionsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        TimerOptionsPopup.IsOpen = !TimerOptionsPopup.IsOpen;
+    }
+
+    private void CustomTimerOptionBtn_Click(object sender, RoutedEventArgs e)
+    {
+        TimerOptionsPopup.IsOpen = false;
+        CustomTimerErrorText.Visibility = Visibility.Collapsed;
+        CustomTimerPopup.IsOpen = true;
+        CustomTimerMinutesBox.SelectAll();
+        CustomTimerMinutesBox.Focus();
+    }
+
+    private void CustomTimerStartBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (!int.TryParse(CustomTimerMinutesBox.Text, out int minutes) || minutes is < 1 or > 240)
+        {
+            CustomTimerErrorText.Text = "Enter a whole number from 1 to 240.";
+            CustomTimerErrorText.Visibility = Visibility.Visible;
+            CustomTimerMinutesBox.Focus();
+            CustomTimerMinutesBox.SelectAll();
+            return;
+        }
+
+        _focusTimer.Stop();
+        _focusPresetMinutes = minutes;
+        _focusRemaining = TimeSpan.FromMinutes(minutes);
+        _focusRunning = true;
+        _focusTimer.Start();
+        UpdateTimerUi();
+        TimerOptionsPopup.IsOpen = false;
+        CustomTimerPopup.IsOpen = false;
     }
 
     private void TimerStartPauseBtn_Click(object sender, RoutedEventArgs e)
@@ -218,35 +390,41 @@ public partial class MainWindow
 
     private void UpdateCompactBadge()
     {
+        UpdateCompactAdaptiveLayout();
+        double maxBadgeWidth = GetCompactBadgeAvailableWidth();
+        CompactBadgeText.MaxWidth = maxBadgeWidth;
+
         if (_osdActive)
         {
             CompactBadgeText.Text = _osdText;
             CompactBadgeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_settings.AccentHex));
             CompactBadgeText.Visibility = Visibility.Visible;
+            CompactBadgeText.ToolTip = MeasureCompactBadgeTextWidth(_osdText) > maxBadgeWidth ? _osdText : null;
         }
         else if (_focusRunning)
         {
             CompactBadgeText.Text = $"{(int)_focusRemaining.TotalMinutes:D2}:{_focusRemaining.Seconds:D2}";
             CompactBadgeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_settings.AccentHex));
             CompactBadgeText.Visibility = Visibility.Visible;
+            CompactBadgeText.ToolTip = null;
         }
         else
         {
-            string custom = BuildCustomCompactBadge();
-            if (string.IsNullOrEmpty(custom) || (_mediaIsPlaying && _settings.CompactWidth < 145))
+            string custom = BuildCustomCompactBadge(maxBadgeWidth, out string allBadges);
+            if (string.IsNullOrEmpty(custom))
             {
                 CompactBadgeText.Text = string.Empty;
                 CompactBadgeText.Visibility = Visibility.Collapsed;
+                CompactBadgeText.ToolTip = null;
             }
             else
             {
                 CompactBadgeText.Text = custom;
                 CompactBadgeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#9A9A9A"));
                 CompactBadgeText.Visibility = Visibility.Visible;
+                CompactBadgeText.ToolTip = custom == allBadges ? null : allBadges;
             }
         }
-
-        UpdateCompactAdaptiveLayout();
     }
 
     private void UpdateCompactAdaptiveLayout()
@@ -270,30 +448,47 @@ public partial class MainWindow
 
         CompactArtBorder.Visibility = (_osdActive && w < 130) ? Visibility.Collapsed : Visibility.Visible;
 
-        bool hideTitleForNarrowOverlay = w <= 130 || (_osdActive && w < 155) || (_focusRunning && w < 140);
+        bool hideTitleForNarrowOverlay = w < 160 || (_osdActive && w < 180) || (_focusRunning && w < 140);
         CompactTitleHost.Visibility = hideTitleForNarrowOverlay ? Visibility.Collapsed : Visibility.Visible;
 
         if (_mediaIsPlaying)
         {
-            bool useCava = w <= 130 && !_osdActive && !_focusRunning && !_isExpanded;
-            if (useCava)
-            {
-                EqualizerPanel.Visibility = Visibility.Collapsed;
-                StartCava();
-            }
-            else
-            {
-                StopCava();
-                EqualizerPanel.Visibility = (_osdActive && w < 155) ? Visibility.Collapsed : Visibility.Visible;
-            }
+            EqualizerPanel.Visibility = (_osdActive && w < 155) ? Visibility.Collapsed : Visibility.Visible;
         }
         else
         {
-            StopCava();
+            EqualizerPanel.Visibility = Visibility.Collapsed;
         }
+
+        ConfigureEqualizerBars(w);
     }
 
-    private string BuildCustomCompactBadge()
+    private double GetCompactBadgeAvailableWidth()
+    {
+        double available = _settings.CompactWidth - CompactView.Margin.Left - CompactView.Margin.Right;
+        if (CompactArtBorder.Visibility == Visibility.Visible)
+            available -= CompactArtBorder.Width;
+        if (CompactTitleHost.Visibility == Visibility.Visible)
+        {
+            available -= CompactTitleHost.Margin.Left + CompactTitleHost.Margin.Right;
+            available -= _mediaIsPlaying ? 34 : 24;
+        }
+        if (EqualizerPanel.Visibility == Visibility.Visible)
+        {
+            available -= EqualizerPanel.Margin.Left + EqualizerPanel.Margin.Right;
+            foreach (var bar in _equalizerBars)
+            {
+                if (bar.Visibility == Visibility.Visible)
+                    available -= bar.Width + bar.Margin.Left + bar.Margin.Right;
+            }
+        }
+        if (OsdIconPath.Visibility == Visibility.Visible)
+            available -= OsdIconPath.Width + OsdIconPath.Margin.Left + OsdIconPath.Margin.Right;
+
+        return Math.Max(0, available - 6);
+    }
+
+    private string BuildCustomCompactBadge(double maxWidth, out string allBadges)
     {
         var parts = new List<string>(4);
         if (_settings.BadgeTime)
@@ -311,21 +506,51 @@ public partial class MainWindow
                 parts.Add($"Bat {pct}%");
             }
         }
-        return string.Join(" · ", parts);
+
+        allBadges = string.Join(" · ", parts);
+        var visibleParts = new List<string>(parts.Count);
+        foreach (string part in parts)
+        {
+            string candidate = visibleParts.Count == 0
+                ? part
+                : $"{string.Join(" · ", visibleParts)} · {part}";
+            if (MeasureCompactBadgeTextWidth(candidate) <= maxWidth)
+                visibleParts.Add(part);
+        }
+
+        return string.Join(" · ", visibleParts);
+    }
+
+    private double MeasureCompactBadgeTextWidth(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return 0;
+
+        var formattedText = new FormattedText(
+            text,
+            System.Globalization.CultureInfo.CurrentUICulture,
+            CompactBadgeText.FlowDirection,
+            new Typeface(
+                CompactBadgeText.FontFamily,
+                CompactBadgeText.FontStyle,
+                CompactBadgeText.FontWeight,
+                CompactBadgeText.FontStretch),
+            CompactBadgeText.FontSize,
+            Brushes.White,
+            VisualTreeHelper.GetDpi(CompactBadgeText).PixelsPerDip);
+        return formattedText.WidthIncludingTrailingWhitespace;
     }
 
     private void ShowCompactOsd(string label, int percent, OsdIconKind icon)
     {
         if (!_settings.ShowOsdPopups) return;
 
-        if (_isFullscreenCompact && !_isExpanded)
-        {
-            TransitionCompactSurface(toMiniNotch: false);
-        }
-
+        bool osdWasActive = _osdActive;
         _osdText = label;
         _osdActive = true;
-        UpdateCompactBadge();
+        if (_isFullscreenCompact && !_isExpanded && !osdWasActive)
+            TransitionCompactSurface(toMiniNotch: false);
+        TransitionCompactBadge();
 
         var accent = (Color)ColorConverter.ConvertFromString(_settings.AccentHex);
         var accentBrush = new SolidColorBrush(accent);
@@ -336,12 +561,21 @@ public partial class MainWindow
 
         double trackWidth = OsdBarTrack.ActualWidth > 0 ? OsdBarTrack.ActualWidth : Math.Max(40, _settings.CompactWidth - 24);
         double targetWidth = trackWidth * (Math.Clamp(percent, 0, 100) / 100.0);
+        if (_settings.ReduceMotion)
+            OsdBarFill.Width = targetWidth;
 
-        OsdBarTrack.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(120)));
-        OsdBarFill.BeginAnimation(WidthProperty, new DoubleAnimation(targetWidth, TimeSpan.FromMilliseconds(140))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        });
+        AnimateDouble(
+            OsdBarTrack,
+            OpacityProperty,
+            1,
+            TimeSpan.FromMilliseconds(120),
+            new CubicEase { EasingMode = EasingMode.EaseOut });
+        AnimateDouble(
+            OsdBarFill,
+            WidthProperty,
+            targetWidth,
+            TimeSpan.FromMilliseconds(140),
+            new CubicEase { EasingMode = EasingMode.EaseOut });
 
         _osdTimer.Stop();
         _osdTimer.Start();
@@ -365,13 +599,107 @@ public partial class MainWindow
         _osdTimer.Stop();
         _osdActive = false;
         OsdIconPath.Visibility = Visibility.Collapsed;
-        OsdBarTrack.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)));
-        UpdateCompactBadge();
+        AnimateDouble(
+            OsdBarTrack,
+            OpacityProperty,
+            0,
+            TimeSpan.FromMilliseconds(220),
+            new CubicEase { EasingMode = EasingMode.EaseOut });
+        TransitionCompactBadge();
 
         if (_isFullscreenCompact && !_isExpanded)
         {
             TransitionCompactSurface(toMiniNotch: true);
         }
+    }
+
+    private void TransitionCompactBadge()
+    {
+        int transitionVersion = ++_compactBadgeTransitionVersion;
+        if (_settings.ReduceMotion || !IsLoaded)
+        {
+            CompactBadgeText.BeginAnimation(OpacityProperty, null);
+            _compactBadgeTransform.BeginAnimation(TranslateTransform.YProperty, null);
+            CompactBadgeText.Opacity = 1;
+            _compactBadgeTransform.Y = 0;
+            UpdateCompactBadge();
+            return;
+        }
+
+        bool wasVisible = CompactBadgeText.Visibility == Visibility.Visible;
+        if (!wasVisible)
+        {
+            UpdateCompactBadge();
+            if (CompactBadgeText.Visibility != Visibility.Visible)
+            {
+                CompactBadgeText.Opacity = 1;
+                _compactBadgeTransform.Y = 0;
+                return;
+            }
+
+            CompactBadgeText.Opacity = 0;
+            _compactBadgeTransform.Y = 2;
+            AnimateBadgeIn(transitionVersion);
+            return;
+        }
+
+        var fadeOut = new DoubleAnimation(CompactBadgeText.Opacity, 0, TimeSpan.FromMilliseconds(70))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+        };
+        fadeOut.Completed += (_, _) =>
+        {
+            if (transitionVersion != _compactBadgeTransitionVersion) return;
+            CompactBadgeText.BeginAnimation(OpacityProperty, null);
+            _compactBadgeTransform.BeginAnimation(TranslateTransform.YProperty, null);
+            CompactBadgeText.Opacity = 0;
+            _compactBadgeTransform.Y = 2;
+            UpdateCompactBadge();
+            if (CompactBadgeText.Visibility == Visibility.Visible)
+                AnimateBadgeIn(transitionVersion);
+            else
+            {
+                CompactBadgeText.Opacity = 1;
+                _compactBadgeTransform.Y = 0;
+            }
+        };
+        CompactBadgeText.BeginAnimation(OpacityProperty, fadeOut);
+        _compactBadgeTransform.BeginAnimation(
+            TranslateTransform.YProperty,
+            new DoubleAnimation(_compactBadgeTransform.Y, -1, TimeSpan.FromMilliseconds(70))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+            });
+    }
+
+    private void AnimateBadgeIn(int transitionVersion)
+    {
+        if (_settings.ReduceMotion)
+        {
+            CompactBadgeText.Opacity = 1;
+            _compactBadgeTransform.Y = 0;
+            return;
+        }
+
+        var fadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        fadeIn.Completed += (_, _) =>
+        {
+            if (transitionVersion != _compactBadgeTransitionVersion) return;
+            CompactBadgeText.BeginAnimation(OpacityProperty, null);
+            _compactBadgeTransform.BeginAnimation(TranslateTransform.YProperty, null);
+            CompactBadgeText.Opacity = 1;
+            _compactBadgeTransform.Y = 0;
+        };
+        CompactBadgeText.BeginAnimation(OpacityProperty, fadeIn);
+        _compactBadgeTransform.BeginAnimation(
+            TranslateTransform.YProperty,
+            new DoubleAnimation(2, 0, TimeSpan.FromMilliseconds(140))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            });
     }
 
     private void OnFullscreenChanged(bool _)
@@ -403,16 +731,30 @@ public partial class MainWindow
 
     private void TransitionCompactSurface(bool toMiniNotch)
     {
+        int transitionVersion = ++_compactSurfaceTransitionVersion;
         var ease = new QuinticEase { EasingMode = EasingMode.EaseOut };
         var duration = TimeSpan.FromMilliseconds(220);
 
         if (toMiniNotch)
         {
+            CompactView.BeginAnimation(OpacityProperty, null);
+            CompactView.Opacity = 1;
             CompactView.Visibility = Visibility.Collapsed;
-            FullscreenNotchView.Visibility = Visibility.Visible;
-            IslandBorder.CornerRadius = new CornerRadius(0, 0, 8, 8);
-            AnimateDouble(IslandBorder, WidthProperty, FullscreenNotchWidth, duration, ease);
-            AnimateDouble(IslandBorder, HeightProperty, FullscreenNotchHeight, duration, ease);
+            FullscreenNotchView.Visibility = Visibility.Collapsed;
+            IslandBorder.CornerRadius = new CornerRadius(7);
+            AnimateIslandSize(FullscreenNotchWidth, FullscreenNotchHeight, duration, ease, () =>
+            {
+                if (transitionVersion != _compactSurfaceTransitionVersion ||
+                    _isExpanded ||
+                    !_isFullscreenCompact ||
+                    _osdActive)
+                {
+                    return;
+                }
+
+                IslandBorder.CornerRadius = new CornerRadius(0, 0, 8, 8);
+                FullscreenNotchView.Visibility = Visibility.Visible;
+            });
             IslandBorder.BeginAnimation(OpacityProperty, null);
             IslandBorder.Opacity = 1.0;
             AnimateDouble(this, TopProperty, _monitorBaseTop, duration, ease);
@@ -420,10 +762,22 @@ public partial class MainWindow
         else
         {
             FullscreenNotchView.Visibility = Visibility.Collapsed;
-            CompactView.Visibility = Visibility.Visible;
+            CompactView.Visibility = Visibility.Collapsed;
             IslandBorder.CornerRadius = new CornerRadius(17);
-            AnimateDouble(IslandBorder, WidthProperty, _settings.CompactWidth, duration, ease);
-            AnimateDouble(IslandBorder, HeightProperty, CompactHeight, duration, ease);
+            AnimateIslandSize(_settings.CompactWidth, CompactHeight, duration, ease, () =>
+            {
+                if (transitionVersion != _compactSurfaceTransitionVersion ||
+                    _isExpanded ||
+                    (_isFullscreenCompact && !_osdActive))
+                {
+                    return;
+                }
+
+                RevealCompactView();
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, UpdateCompactTitleMarquee);
+                if (_mediaIsPlaying)
+                    StartEqualizer();
+            });
             IslandBorder.BeginAnimation(OpacityProperty, null);
             IslandBorder.Opacity = 1.0;
             AnimateDouble(this, TopProperty, _monitorBaseTop + (_settings.FloatingTop ? 6 : 0), duration, ease);

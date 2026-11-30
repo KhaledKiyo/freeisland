@@ -11,9 +11,146 @@
         ShowInTaskbar="False"
         ResizeMode="NoResize"
         AllowDrop="True"
+        PreviewKeyDown="MainWindow_PreviewKeyDown"
         PreviewDragEnter="Window_PreviewDragEnter"
         PreviewDragLeave="Window_PreviewDragLeave"
         Drop="Window_Drop">
+
+    <Window.Resources>
+        <SolidColorBrush x:Key="IslandInsetBackground" Color="#30101010"/>
+        <SolidColorBrush x:Key="IslandInsetBorder" Color="#553A3A3A"/>
+        <LinearGradientBrush x:Key="CompactTextFadeMask" StartPoint="0,0.5" EndPoint="1,0.5">
+            <GradientStop Color="#00FFFFFF" Offset="0"/>
+            <GradientStop Color="#FFFFFFFF" Offset="0.06"/>
+            <GradientStop Color="#FFFFFFFF" Offset="0.94"/>
+            <GradientStop Color="#00FFFFFF" Offset="1"/>
+        </LinearGradientBrush>
+        <Style x:Key="SystemAudioComboBoxItem" TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="#DADADA"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="ItemSurface"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="5"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              RecognizesAccessKey="True"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="ItemSurface" Property="Background" Value="#353535"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ItemSurface" Property="Background" Value="#3D3D3D"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="#777777"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SystemAudioOutputComboBox" TargetType="ComboBox">
+            <Setter Property="Foreground" Value="#E2E2E2"/>
+            <Setter Property="Background" Value="#242424"/>
+            <Setter Property="BorderBrush" Value="#454545"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="8,3"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="ItemContainerStyle" Value="{StaticResource SystemAudioComboBoxItem}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid SnapsToDevicePixels="True">
+                            <ToggleButton x:Name="DropDownToggle"
+                                          Background="{TemplateBinding Background}"
+                                          BorderBrush="{TemplateBinding BorderBrush}"
+                                          BorderThickness="{TemplateBinding BorderThickness}"
+                                          Focusable="False"
+                                          ClickMode="Press"
+                                          IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                CornerRadius="7">
+                                            <Path Data="M5 7l5 5 5-5"
+                                                  Stroke="#A8A8A8"
+                                                  StrokeThickness="1.6"
+                                                  StrokeStartLineCap="Round"
+                                                  StrokeEndLineCap="Round"
+                                                  HorizontalAlignment="Right"
+                                                  VerticalAlignment="Center"
+                                                  Margin="0,0,9,0"
+                                                  Width="10"
+                                                  Height="10"
+                                                  Stretch="Uniform"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter IsHitTestVisible="False"
+                                              Margin="9,0,28,0"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
+                                              RecognizesAccessKey="True"/>
+                            <Popup x:Name="PART_Popup"
+                                   Placement="Bottom"
+                                   PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
+                                   AllowsTransparency="True"
+                                   Focusable="False"
+                                   PopupAnimation="Fade"
+                                   MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                                   IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                <Border Background="#222222"
+                                        BorderBrush="#454545"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="3">
+                                    <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                                  CanContentScroll="True"
+                                                  SnapsToDevicePixels="True">
+                                        <ItemsPresenter x:Name="ItemsPresenter"
+                                                        KeyboardNavigation.DirectionalNavigation="Contained"/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="DropDownToggle" Property="Background" Value="#2D2D2D"/>
+                                <Setter TargetName="DropDownToggle" Property="BorderBrush" Value="#5A5A5A"/>
+                            </Trigger>
+                            <Trigger Property="IsDropDownOpen" Value="True">
+                                <Setter TargetName="DropDownToggle" Property="BorderBrush" Value="#6A6A6A"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="DropDownToggle" Property="BorderBrush" Value="#8AB4F8"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="DropDownToggle" Property="Opacity" Value="0.55"/>
+                                <Setter Property="Foreground" Value="#777777"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
 
     <Grid x:Name="RootContainer">
         <!-- Main Pill / Island Container -->
@@ -23,8 +160,8 @@
                 HorizontalAlignment="Center"
                 VerticalAlignment="Top"
                 CornerRadius="17"
-                Background="#CC202020"
-                BorderBrush="#CC323232"
+                Background="#CC161616"
+                BorderBrush="#48000000"
                 BorderThickness="1"
                 ClipToBounds="True"
                 MouseEnter="IslandBorder_MouseEnter"
@@ -78,6 +215,7 @@
                           ClipToBounds="True"
                           VerticalAlignment="Center"
                           Margin="8,0,8,0"
+                          OpacityMask="{StaticResource CompactTextFadeMask}"
                           SizeChanged="CompactTitle_SizeChanged">
                         <Canvas Height="18" VerticalAlignment="Center">
                             <TextBlock x:Name="CompactTitleText"
@@ -94,40 +232,26 @@
                         </Canvas>
                     </Grid>
 
-                    <!-- Narrow-Mode Cava Visualizer (shown when <= 130px and media playing) -->
-                    <StackPanel x:Name="CavaVisualizerPanel"
-                                Grid.Column="1"
-                                Orientation="Horizontal"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                Height="20"
-                                Margin="6,0,0,0"
-                                Visibility="Collapsed">
-                        <Border x:Name="CavaBar0" Width="2.2" Height="4" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
-                        <Border x:Name="CavaBar1" Width="2.2" Height="7" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
-                        <Border x:Name="CavaBar2" Width="2.2" Height="11" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
-                        <Border x:Name="CavaBar3" Width="2.2" Height="15" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
-                        <Border x:Name="CavaBar4" Width="2.2" Height="12" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
-                        <Border x:Name="CavaBar5" Width="2.2" Height="18" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
-                        <Border x:Name="CavaBar6" Width="2.2" Height="16" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
-                        <Border x:Name="CavaBar7" Width="2.2" Height="13" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
-                        <Border x:Name="CavaBar8" Width="2.2" Height="17" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
-                        <Border x:Name="CavaBar9" Width="2.2" Height="10" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
-                        <Border x:Name="CavaBar10" Width="2.2" Height="6" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
-                        <Border x:Name="CavaBar11" Width="2.2" Height="4" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center"/>
-                    </StackPanel>
-
                     <!-- Right Indicator: Equalizer Bars (when playing) or Badge -->
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                         <StackPanel x:Name="EqualizerPanel"
                                     Orientation="Horizontal"
                                     VerticalAlignment="Center"
-                                    Height="12"
-                                    Margin="0,0,6,0"
+                                    Height="20"
+                                    Margin="0,0,7,0"
                                     Visibility="Collapsed">
-                            <Border x:Name="EqBar1" Width="2" Height="5" CornerRadius="1" Background="#EAEAEA" VerticalAlignment="Bottom" Margin="0,0,2,0"/>
-                            <Border x:Name="EqBar2" Width="2" Height="10" CornerRadius="1" Background="#EAEAEA" VerticalAlignment="Bottom" Margin="0,0,2,0"/>
-                            <Border x:Name="EqBar3" Width="2" Height="7" CornerRadius="1" Background="#EAEAEA" VerticalAlignment="Bottom"/>
+                            <Border x:Name="EqBar1" Width="2.2" Height="4" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
+                            <Border x:Name="EqBar2" Width="2.2" Height="7" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
+                            <Border x:Name="EqBar3" Width="2.2" Height="11" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
+                            <Border x:Name="EqBar4" Width="2.2" Height="15" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
+                            <Border x:Name="EqBar5" Width="2.2" Height="12" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
+                            <Border x:Name="EqBar6" Width="2.2" Height="18" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
+                            <Border x:Name="EqBar7" Width="2.2" Height="16" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
+                            <Border x:Name="EqBar8" Width="2.2" Height="13" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
+                            <Border x:Name="EqBar9" Width="2.2" Height="17" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
+                            <Border x:Name="EqBar10" Width="2.2" Height="10" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
+                            <Border x:Name="EqBar11" Width="2.2" Height="6" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center" Margin="0,0,2.3,0"/>
+                            <Border x:Name="EqBar12" Width="2.2" Height="4" CornerRadius="1.1" Background="#EAEAEA" VerticalAlignment="Center"/>
                         </StackPanel>
 
                         <Path x:Name="OsdIconPath"
@@ -149,6 +273,7 @@
                                    FontSize="11"
                                    FontWeight="Medium"
                                    Typography.NumeralAlignment="Tabular"
+                                   TextTrimming="CharacterEllipsis"
                                    VerticalAlignment="Center"/>
                     </StackPanel>
 
@@ -183,19 +308,35 @@
 
                     <!-- Header Segmented Tabs + Settings Gear -->
                     <Grid Grid.Row="0" Margin="0,0,0,10">
-                        <Border Background="#181818" CornerRadius="9" Padding="2" HorizontalAlignment="Left">
-                            <StackPanel Orientation="Horizontal">
-                                <Button x:Name="TabMediaBtn" Content="Media" Style="{StaticResource MinimalTabButton}" FontSize="10" Padding="5.5,3.5" Click="TabMediaBtn_Click"/>
-                                <Button x:Name="TabShelfBtn" Content="Shelf" Style="{StaticResource MinimalTabButton}" FontSize="10" Padding="5.5,3.5" Click="TabShelfBtn_Click" Margin="1,0"/>
-                                <Button x:Name="TabClipsBtn" Content="Clips" Style="{StaticResource MinimalTabButton}" FontSize="10" Padding="5.5,3.5" Click="TabClipsBtn_Click" Margin="0,0,1,0"/>
-                                <Button x:Name="TabNotesBtn" Content="Notes" Style="{StaticResource MinimalTabButton}" FontSize="10" Padding="5.5,3.5" Click="TabNotesBtn_Click" Margin="0,0,1,0"/>
-                                <Button x:Name="TabAppsBtn" Content="Apps" Style="{StaticResource MinimalTabButton}" FontSize="10" Padding="5.5,3.5" Click="TabAppsBtn_Click" Margin="0,0,1,0"/>
-                                <Button x:Name="TabToolsBtn" Content="System" Style="{StaticResource MinimalTabButton}" FontSize="10" Padding="5.5,3.5" Click="TabToolsBtn_Click" Margin="0,0,1,0"/>
-                                <Button x:Name="TabSpeedBtn" Content="Speed" Style="{StaticResource MinimalTabButton}" FontSize="10" Padding="5.5,3.5" Click="TabSpeedBtn_Click"/>
-                            </StackPanel>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0"
+                                Background="{StaticResource IslandInsetBackground}"
+                                CornerRadius="9"
+                                Padding="2"
+                                ToolTip="Scroll horizontally to see all tabs">
+                            <ScrollViewer x:Name="TabScrollViewer"
+                                          HorizontalScrollBarVisibility="Hidden"
+                                          VerticalScrollBarVisibility="Disabled"
+                                          CanContentScroll="False"
+                                          PanningMode="HorizontalOnly"
+                                          Focusable="False"
+                                          PreviewMouseWheel="TabScrollViewer_PreviewMouseWheel">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="TabMediaBtn" Content="Media" Style="{StaticResource MinimalTabButton}" FontSize="10" Padding="5.5,3.5" Click="TabMediaBtn_Click"/>
+                                    <Button x:Name="TabShelfBtn" Content="Shelf" Style="{StaticResource MinimalTabButton}" FontSize="10" Padding="5.5,3.5" Click="TabShelfBtn_Click" Margin="1,0"/>
+                                    <Button x:Name="TabClipsBtn" Content="Clips" Style="{StaticResource MinimalTabButton}" FontSize="10" Padding="5.5,3.5" Click="TabClipsBtn_Click" Margin="0,0,1,0"/>
+                                    <Button x:Name="TabNotesBtn" Content="Notes" Style="{StaticResource MinimalTabButton}" FontSize="10" Padding="5.5,3.5" Click="TabNotesBtn_Click" Margin="0,0,1,0"/>
+                                    <Button x:Name="TabAppsBtn" Content="Apps" Style="{StaticResource MinimalTabButton}" FontSize="10" Padding="5.5,3.5" Click="TabAppsBtn_Click" Margin="0,0,1,0"/>
+                                    <Button x:Name="TabToolsBtn" Content="System" Style="{StaticResource MinimalTabButton}" FontSize="10" Padding="5.5,3.5" Click="TabToolsBtn_Click" Margin="0,0,1,0"/>
+                                    <Button x:Name="TabSpeedBtn" Content="Speed" Style="{StaticResource MinimalTabButton}" FontSize="10" Padding="5.5,3.5" Click="TabSpeedBtn_Click"/>
+                                </StackPanel>
+                            </ScrollViewer>
                         </Border>
 
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                             <TextBlock x:Name="ExpandedTimerHint"
                                        VerticalAlignment="Center"
                                        Foreground="#D4D4D4"
@@ -409,20 +550,54 @@
                                   Background="Transparent"
                                   Cursor="Hand"
                                   SizeChanged="WaveProgressHost_SizeChanged"
-                                  MouseLeftButtonDown="WaveProgressHost_MouseLeftButtonDown">
-                                <Path x:Name="WaveTrackPath"
-                                      Stroke="#383838"
-                                      StrokeThickness="2"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round"/>
-                                <Path x:Name="WavePlayedPath"
-                                      Stroke="#F5F5F5"
-                                      StrokeThickness="2"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round"
-                                      StrokeLineJoin="Round"/>
+                                  MouseLeftButtonDown="WaveProgressHost_MouseLeftButtonDown"
+                                  MouseLeftButtonUp="WaveProgressHost_MouseLeftButtonUp"
+                                  MouseMove="WaveProgressHost_MouseMove"
+                                  MouseLeave="WaveProgressHost_MouseLeave"
+                                  LostMouseCapture="WaveProgressHost_LostMouseCapture">
+                                <Grid x:Name="WaveTrackClipHost" ClipToBounds="True">
+                                    <Path x:Name="WaveTrackPath"
+                                          Stroke="#444444"
+                                          Stretch="None"
+                                          StrokeThickness="2"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"/>
+                                </Grid>
+                                <Grid x:Name="WavePlayedClipHost" ClipToBounds="True">
+                                    <Grid.OpacityMask>
+                                        <LinearGradientBrush MappingMode="Absolute" StartPoint="0,8" EndPoint="16,8">
+                                            <GradientStop Color="#00FFFFFF" Offset="0"/>
+                                            <GradientStop Color="#FFFFFFFF" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Grid.OpacityMask>
+                                    <Path x:Name="WavePlayedPath"
+                                          Stroke="#F5F5F5"
+                                          Stretch="None"
+                                          StrokeThickness="2"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"/>
+                                </Grid>
                                 <Canvas IsHitTestVisible="False">
-                                    <Ellipse x:Name="WaveThumb" Width="6" Height="6" Fill="#FFFFFF" Canvas.Top="5" Canvas.Left="0"/>
+                                    <Ellipse x:Name="WaveThumbGlow" Width="16" Height="16" Canvas.Top="0" Canvas.Left="-8"/>
+                                    <Ellipse x:Name="WaveThumb" Width="7" Height="7" Fill="#FFFFFF" Canvas.Top="4.5" Canvas.Left="-3.5"/>
+                                    <Border x:Name="WaveSeekPreview"
+                                            Width="48"
+                                            Height="18"
+                                            Canvas.Top="-23"
+                                            Visibility="Collapsed"
+                                            Background="#F0222222"
+                                            BorderBrush="#70484848"
+                                            BorderThickness="1"
+                                            CornerRadius="5">
+                                        <TextBlock x:Name="WaveSeekPreviewText"
+                                                   Foreground="#F5F5F5"
+                                                   FontSize="9.5"
+                                                   FontWeight="Medium"
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   TextAlignment="Center"
+                                                   VerticalAlignment="Center"/>
+                                    </Border>
                                 </Canvas>
                             </Grid>
 
@@ -446,8 +621,8 @@
 
                         <Border x:Name="ShelfDropBorder"
                                 Grid.Row="0"
-                                Background="#191919"
-                                BorderBrush="#2C2C2C"
+                                Background="{StaticResource IslandInsetBackground}"
+                                BorderBrush="{StaticResource IslandInsetBorder}"
                                 BorderThickness="1"
                                 CornerRadius="10"
                                 Padding="6">
@@ -478,7 +653,7 @@
                                                TextAlignment="Center"/>
                                 </StackPanel>
 
-                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                <ScrollViewer VerticalScrollBarVisibility="Hidden"
                                               HorizontalScrollBarVisibility="Disabled"
                                               PreviewMouseWheel="ListScrollViewer_PreviewMouseWheel">
                                     <ItemsControl x:Name="ShelfItemsControl">
@@ -701,8 +876,8 @@
                         </Grid.RowDefinitions>
 
                         <Border Grid.Row="0"
-                                Background="#191919"
-                                BorderBrush="#2C2C2C"
+                                Background="{StaticResource IslandInsetBackground}"
+                                BorderBrush="{StaticResource IslandInsetBorder}"
                                 BorderThickness="1"
                                 CornerRadius="8"
                                 Padding="8,4"
@@ -765,8 +940,8 @@
                         </Border>
 
                         <Border Grid.Row="1"
-                                Background="#191919"
-                                BorderBrush="#2C2C2C"
+                                Background="{StaticResource IslandInsetBackground}"
+                                BorderBrush="{StaticResource IslandInsetBorder}"
                                 BorderThickness="1"
                                 CornerRadius="10"
                                 Padding="6">
@@ -780,7 +955,7 @@
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center"/>
 
-                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                <ScrollViewer VerticalScrollBarVisibility="Hidden"
                                               HorizontalScrollBarVisibility="Disabled"
                                               PreviewMouseWheel="ListScrollViewer_PreviewMouseWheel">
                                     <ItemsControl x:Name="ClipsItemsControl">
@@ -874,20 +1049,36 @@
                             </Grid>
                         </Border>
 
-                        <DockPanel Grid.Row="2" Margin="0,7,0,0">
+                        <Grid Grid.Row="2" Margin="0,7,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
                             <TextBlock x:Name="ClipsStatusText"
+                                       Grid.Column="0"
                                        Text="Click any clip to copy"
                                        Foreground="#666666"
                                        FontSize="10.5"
-                                       VerticalAlignment="Center"/>
-                            <Button Content="Clear"
-                                    DockPanel.Dock="Right"
-                                    HorizontalAlignment="Right"
-                                    Style="{StaticResource SubtlePillButton}"
-                                    Padding="10,3"
-                                    Click="ClearClipsBtn_Click"
-                                    ToolTip="Clear unpinned clips"/>
-                        </DockPanel>
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="0,0,8,0"/>
+                            <StackPanel Grid.Column="1"
+                                        Orientation="Horizontal"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Center">
+                                <Button Content="Clear"
+                                        Style="{StaticResource SubtlePillButton}"
+                                        Padding="10,3"
+                                        Margin="0,0,4,0"
+                                        Click="ClearClipsBtn_Click"
+                                        ToolTip="Clear unpinned clips"/>
+                                <Button Content="Clear All"
+                                        Style="{StaticResource SubtlePillButton}"
+                                        Padding="10,3"
+                                        Click="ClearAllClips_Click"
+                                        ToolTip="Clear all clips, including pinned clips"/>
+                            </StackPanel>
+                        </Grid>
                     </Grid>
 
                     <!-- TAB 4: QUICK NOTES (MARKDOWN) -->
@@ -910,8 +1101,8 @@
 
                             <Border DockPanel.Dock="Right"
                                     HorizontalAlignment="Right"
-                                    Background="#191919"
-                                    BorderBrush="#2C2C2C"
+                                    Background="{StaticResource IslandInsetBackground}"
+                                    BorderBrush="{StaticResource IslandInsetBorder}"
                                     BorderThickness="1"
                                     CornerRadius="7"
                                     Padding="2">
@@ -935,8 +1126,8 @@
                         </DockPanel>
 
                         <Border Grid.Row="1"
-                                Background="#191919"
-                                BorderBrush="#2C2C2C"
+                                Background="{StaticResource IslandInsetBackground}"
+                                BorderBrush="{StaticResource IslandInsetBorder}"
                                 BorderThickness="1"
                                 CornerRadius="10"
                                 Padding="8,6">
@@ -951,7 +1142,7 @@
                                          FontFamily="Consolas, Segoe UI Variable Text, Segoe UI"
                                          AcceptsReturn="True"
                                          TextWrapping="Wrap"
-                                         VerticalScrollBarVisibility="Auto"
+                                         VerticalScrollBarVisibility="Hidden"
                                          PreviewMouseLeftButtonDown="NotesTextBox_PreviewMouseLeftButtonDown"
                                          PreviewKeyDown="NotesTextBox_PreviewKeyDown"
                                          LostFocus="NotesTextBox_LostFocus"
@@ -960,7 +1151,7 @@
                                                           Background="Transparent"
                                                           BorderThickness="0"
                                                           IsToolBarVisible="False"
-                                                          VerticalScrollBarVisibility="Auto"
+                                                          VerticalScrollBarVisibility="Hidden"
                                                           HorizontalScrollBarVisibility="Disabled"
                                                           Visibility="Collapsed"/>
                             </Grid>
@@ -995,8 +1186,8 @@
                         </Grid.RowDefinitions>
 
                         <Border Grid.Row="0"
-                                Background="#191919"
-                                BorderBrush="#2C2C2C"
+                                Background="{StaticResource IslandInsetBackground}"
+                                BorderBrush="{StaticResource IslandInsetBorder}"
                                 BorderThickness="1"
                                 CornerRadius="10"
                                 Padding="6">
@@ -1010,7 +1201,7 @@
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center"/>
 
-                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                <ScrollViewer VerticalScrollBarVisibility="Hidden"
                                               HorizontalScrollBarVisibility="Disabled"
                                               PreviewMouseWheel="ListScrollViewer_PreviewMouseWheel">
                                     <ItemsControl x:Name="AppsItemsControl">
@@ -1121,6 +1312,67 @@
 
                     <!-- TAB 4: SYSTEM CONTROLS (VOLUME, BRIGHTNESS, BATTERY, SNIP, TIMER) -->
                     <StackPanel x:Name="ToolsPanel" Grid.Row="1" Visibility="Collapsed" VerticalAlignment="Center">
+                        <!-- Audio Output -->
+                        <Grid Margin="0,0,0,8">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock Text="OUTPUT"
+                                       Grid.Row="0"
+                                       Foreground="#858585"
+                                       FontSize="9.5"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,8,0"/>
+                            <ComboBox x:Name="AudioOutputCombo"
+                                      Grid.Row="0"
+                                      Grid.Column="1"
+                                      Height="28"
+                                      Style="{StaticResource SystemAudioOutputComboBox}"
+                                      SelectedValuePath="Id"
+                                      SelectionChanged="AudioOutputCombo_SelectionChanged"
+                                      ToolTip="Choose the system audio output device">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Name}"
+                                                   Foreground="#E2E2E2"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Border Grid.Column="2"
+                                    Grid.Row="0"
+                                    Background="{StaticResource IslandInsetBackground}"
+                                    BorderBrush="{StaticResource IslandInsetBorder}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="8,4"
+                                    Margin="7,0,0,0">
+                                <TextBlock x:Name="NetworkStatusText"
+                                           Text="Offline"
+                                           Foreground="#A3A3A3"
+                                           FontSize="10.5"
+                                           VerticalAlignment="Center"
+                                           ToolTip="Network connection type; no network details are collected"/>
+                            </Border>
+                            <TextBlock x:Name="AudioOutputStatusText"
+                                       Grid.Row="1"
+                                       Grid.Column="1"
+                                       Grid.ColumnSpan="2"
+                                       Foreground="#FF8A80"
+                                       FontSize="10"
+                                       Margin="7,4,0,0"
+                                       TextWrapping="Wrap"
+                                       Visibility="Collapsed"/>
+                        </Grid>
+
                         <!-- Volume Row -->
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
@@ -1209,7 +1461,17 @@
                                     Maximum="100"
                                     VerticalAlignment="Center"
                                     Margin="8,0"
+                                    ToolTipService.ShowOnDisabled="True"
                                     ValueChanged="BrightnessSlider_ValueChanged"/>
+
+                            <TextBlock x:Name="BrightnessUnavailableText"
+                                       Grid.Column="1"
+                                       Text="Unavailable on this display"
+                                       Foreground="#8A8A8A"
+                                       FontSize="11"
+                                       VerticalAlignment="Center"
+                                       Margin="8,0"
+                                       Visibility="Collapsed"/>
 
                             <TextBlock x:Name="BrightnessPercentText"
                                        Grid.Column="2"
@@ -1231,9 +1493,9 @@
                             </Grid.ColumnDefinitions>
 
                             <!-- Battery / Power Pill -->
-                            <Border Grid.Column="0" Background="#191919" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="9,4">
+                            <Border Grid.Column="0" Background="{StaticResource IslandInsetBackground}" BorderBrush="{StaticResource IslandInsetBorder}" BorderThickness="1" CornerRadius="8" Padding="9,4">
                                 <TextBlock x:Name="BatteryStatusText"
-                                           Text="AC"
+                                           Text="AC Power"
                                            Foreground="#A3A3A3"
                                            FontSize="11"
                                            FontWeight="Medium"
@@ -1241,7 +1503,7 @@
                                            VerticalAlignment="Center"/>
                             </Border>
 
-                            <!-- Quick Snip + Timer Presets -->
+                            <!-- Quick Actions -->
                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button Content="Snip"
                                         Style="{StaticResource SubtlePillButton}"
@@ -1249,10 +1511,26 @@
                                         Click="SnipBtn_Click"
                                         ToolTip="Open Windows Snipping Tool"/>
 
-                                <Button Content="5m" Style="{StaticResource SubtlePillButton}" Margin="4,0,0,0" Padding="5,4" Tag="5" Click="TimerPresetBtn_Click" ToolTip="Set 5m Timer"/>
-                                <Button Content="15m" Style="{StaticResource SubtlePillButton}" Margin="2,0,0,0" Padding="5,4" Tag="15" Click="TimerPresetBtn_Click" ToolTip="Set 15m Timer"/>
-                                <Button Content="25m" Style="{StaticResource SubtlePillButton}" Margin="2,0,0,0" Padding="5,4" Tag="25" Click="TimerPresetBtn_Click" ToolTip="Set 25m Timer"/>
-                                <Button Content="45m" Style="{StaticResource SubtlePillButton}" Margin="2,0,0,0" Padding="5,4" Tag="45" Click="TimerPresetBtn_Click" ToolTip="Set 45m Timer"/>
+                                <Button x:Name="TimerOptionsBtn"
+                                        Style="{StaticResource SubtlePillButton}"
+                                        Margin="4,0,0,0"
+                                        Padding="8,4"
+                                        Click="TimerOptionsBtn_Click"
+                                        ToolTip="Choose a focus timer preset">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Timer"/>
+                                        <Path Data="M5 7l5 5 5-5"
+                                              Stroke="#A8A8A8"
+                                              StrokeThickness="1.5"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              Width="8"
+                                              Height="8"
+                                              Stretch="Uniform"
+                                              Margin="5,0,0,0"
+                                              VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
 
                                 <Button x:Name="TimerStartPauseBtn"
                                         Content="25:00"
@@ -1263,6 +1541,80 @@
                                         ToolTip="Start / Pause Timer"/>
                             </StackPanel>
                         </Grid>
+
+                        <Popup x:Name="TimerOptionsPopup"
+                               PlacementTarget="{Binding ElementName=TimerOptionsBtn}"
+                               Placement="Top"
+                               StaysOpen="False"
+                               AllowsTransparency="True"
+                               PopupAnimation="Fade">
+                            <Border Background="#1E1E1E"
+                                    BorderBrush="#454545"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="9"
+                                    Width="220">
+                                <StackPanel>
+                                    <TextBlock Text="FOCUS TIMER"
+                                               Foreground="#8A8A8A"
+                                               FontSize="9"
+                                               FontWeight="SemiBold"
+                                               Margin="2,0,0,6"/>
+                                    <UniformGrid Columns="3">
+                                        <Button Content="5 min" Style="{StaticResource SubtlePillButton}" Margin="2" Padding="6,4" Tag="5" Click="TimerPresetBtn_Click"/>
+                                        <Button Content="15 min" Style="{StaticResource SubtlePillButton}" Margin="2" Padding="6,4" Tag="15" Click="TimerPresetBtn_Click"/>
+                                        <Button Content="25 min" Style="{StaticResource SubtlePillButton}" Margin="2" Padding="6,4" Tag="25" Click="TimerPresetBtn_Click"/>
+                                        <Button Content="45 min" Style="{StaticResource SubtlePillButton}" Margin="2" Padding="6,4" Tag="45" Click="TimerPresetBtn_Click"/>
+                                        <Button Content="Custom…" Style="{StaticResource SubtlePillButton}" Margin="2" Padding="6,4" Click="CustomTimerOptionBtn_Click"/>
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+
+                        <Popup x:Name="CustomTimerPopup"
+                               PlacementTarget="{Binding ElementName=TimerOptionsBtn}"
+                               Placement="Top"
+                               StaysOpen="False"
+                               AllowsTransparency="True"
+                               PopupAnimation="Fade">
+                            <Border Background="#1E1E1E"
+                                    BorderBrush="#454545"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="12"
+                                    Width="220">
+                                <StackPanel>
+                                    <TextBlock Text="Custom focus timer"
+                                               Foreground="#E5E5E5"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"/>
+                                    <TextBlock Text="Choose 1–240 minutes"
+                                               Foreground="#8A8A8A"
+                                               FontSize="10"
+                                               Margin="0,3,0,8"/>
+                                    <TextBox x:Name="CustomTimerMinutesBox"
+                                             Text="25"
+                                             MaxLength="3"
+                                             Background="#292929"
+                                             Foreground="#F0F0F0"
+                                             BorderBrush="#454545"
+                                             Padding="7,5"
+                                             FontSize="12"
+                                             ToolTip="Enter minutes, from 1 to 240"/>
+                                    <TextBlock x:Name="CustomTimerErrorText"
+                                               Foreground="#FF8A80"
+                                               FontSize="10"
+                                               Margin="0,5,0,0"
+                                               Visibility="Collapsed"/>
+                                    <Button Content="Start timer"
+                                            Style="{StaticResource SubtlePillButton}"
+                                            HorizontalAlignment="Right"
+                                            Margin="0,9,0,0"
+                                            Padding="10,4"
+                                            Click="CustomTimerStartBtn_Click"/>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
                     </StackPanel>
 
                     <!-- TAB 6: INTERNET SPEED TEST -->
@@ -1283,7 +1635,7 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
 
-                            <Border Grid.Column="0" Background="#191919" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="10" Padding="10,9">
+                            <Border Grid.Column="0" Background="{StaticResource IslandInsetBackground}" BorderBrush="{StaticResource IslandInsetBorder}" BorderThickness="1" CornerRadius="10" Padding="10,9">
                                 <StackPanel>
                                     <TextBlock Text="PING" Foreground="#7A7A7A" FontSize="9.5" FontWeight="SemiBold"/>
                                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0" VerticalAlignment="Bottom">
@@ -1293,7 +1645,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Grid.Column="2" Background="#191919" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="10" Padding="10,9">
+                            <Border Grid.Column="2" Background="{StaticResource IslandInsetBackground}" BorderBrush="{StaticResource IslandInsetBorder}" BorderThickness="1" CornerRadius="10" Padding="10,9">
                                 <StackPanel>
                                     <TextBlock Text="DOWNLOAD" Foreground="#7A7A7A" FontSize="9.5" FontWeight="SemiBold"/>
                                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0" VerticalAlignment="Bottom">
@@ -1303,7 +1655,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Grid.Column="4" Background="#191919" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="10" Padding="10,9">
+                            <Border Grid.Column="4" Background="{StaticResource IslandInsetBackground}" BorderBrush="{StaticResource IslandInsetBorder}" BorderThickness="1" CornerRadius="10" Padding="10,9">
                                 <StackPanel>
                                     <TextBlock Text="UPLOAD" Foreground="#7A7A7A" FontSize="9.5" FontWeight="SemiBold"/>
                                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0" VerticalAlignment="Bottom">
@@ -1352,6 +1704,77 @@
                                     Padding="12,5"
                                     Click="SpeedActionBtn_Click"/>
                         </Grid>
+                    </Grid>
+
+                    <Grid x:Name="ClearAllConfirmationOverlay"
+                          Grid.Row="0"
+                          Grid.RowSpan="2"
+                          Panel.ZIndex="100"
+                          Background="#B8000000"
+                          Visibility="Collapsed">
+                        <Border Width="310"
+                                Background="#222222"
+                                BorderBrush="#4A4A4A"
+                                BorderThickness="1"
+                                CornerRadius="14"
+                                Padding="17"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Border Width="32"
+                                        Height="32"
+                                        CornerRadius="16"
+                                        Background="#3A2926"
+                                        VerticalAlignment="Top">
+                                    <TextBlock Text="!"
+                                               Foreground="#F28B82"
+                                               FontSize="18"
+                                               FontWeight="SemiBold"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"/>
+                                </Border>
+
+                                <StackPanel Grid.Column="1" Margin="11,0,0,0">
+                                    <TextBlock Text="Clear all clips?"
+                                               Foreground="#F2F2F2"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"/>
+                                    <TextBlock Text="This permanently removes every clip, including pinned clips."
+                                               Foreground="#A0A0A0"
+                                               FontSize="10.5"
+                                               TextWrapping="Wrap"
+                                               Margin="0,4,0,0"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Row="1"
+                                            Grid.ColumnSpan="2"
+                                            Orientation="Horizontal"
+                                            HorizontalAlignment="Right"
+                                            Margin="0,16,0,0">
+                                    <Button x:Name="ClearAllCancelBtn"
+                                            Content="Cancel"
+                                            Style="{StaticResource SubtlePillButton}"
+                                            Margin="0,0,7,0"
+                                            Padding="11,5"
+                                            Click="ClearAllCancelBtn_Click"/>
+                                    <Button x:Name="ClearAllConfirmBtn"
+                                            Content="Delete all"
+                                            Style="{StaticResource SubtlePillButton}"
+                                            Foreground="#F28B82"
+                                            Padding="11,5"
+                                            Click="ClearAllConfirmBtn_Click"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
                     </Grid>
 
                 </Grid>
