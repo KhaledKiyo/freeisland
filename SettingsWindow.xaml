@@ -165,8 +165,8 @@
                     <Button x:Name="ToggleOsdBtn" Content="OSD Popups: On" Width="132" Style="{StaticResource SubtlePillButton}" Padding="10,5" Margin="0,0,6,6" Click="ToggleOsdBtn_Click"/>
                     <Button x:Name="ToggleScrollVolBtn" Content="Scroll Vol: On" Width="112" Style="{StaticResource SubtlePillButton}" Padding="10,5" Margin="0,0,6,6" Click="ToggleScrollVolBtn_Click"/>
                     <Button x:Name="ToggleAutoHideBtn" Content="Fullscreen: Auto-Hide" Width="140" Style="{StaticResource SubtlePillButton}" Padding="8,5" Margin="0,0,6,6" ToolTip="Shrink to a mini notch when a fullscreen app is active" Click="ToggleAutoHideBtn_Click"/>
-                    <Button x:Name="ToggleMaximizedAutoHideBtn" Content="Maximized: Auto-Hide" Width="146" Style="{StaticResource SubtlePillButton}" Padding="8,5" Margin="0,0,6,6" ToolTip="Shrink to a mini notch when a maximized app is active on the same monitor" Click="ToggleMaximizedAutoHideBtn_Click"/>
-                    <Button x:Name="CycleHotkeyBtn" Content="Hotkey: Alt+I" Style="{StaticResource SubtlePillButton}" Padding="10,5" Margin="0,0,6,0" Click="CycleHotkeyBtn_Click" ToolTip="Cycle the global toggle shortcut between Alt+I, Alt+J, and Alt+K"/>
+                    <Button x:Name="CycleHotkeyBtn" Content="Hotkey: Alt+I" Style="{StaticResource SubtlePillButton}" Padding="10,5" Margin="0,0,6,6" Click="CycleHotkeyBtn_Click" ToolTip="Cycle the global toggle shortcut between Alt+I, Alt+J, and Alt+K"/>
+                    <Button x:Name="ToggleMaximizedAutoHideBtn" Content="Maximized: Auto-Hide" Width="146" Style="{StaticResource SubtlePillButton}" Padding="8,5" Margin="0,0,6,0" ToolTip="Shrink to a mini notch when a maximized app is active on the same monitor" Click="ToggleMaximizedAutoHideBtn_Click"/>
                     <Button x:Name="ToggleReduceMotionBtn"
                             Content="Motion: Full"
                             Style="{StaticResource SubtlePillButton}"
