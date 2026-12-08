@@ -19,12 +19,13 @@ public static class MarkdownRenderer
     private static readonly FontFamily UiFont = new("Segoe UI Variable Text, Segoe UI");
     private static readonly FontFamily MonoFont = new("Consolas, Cascadia Mono, Courier New");
 
-    public static FlowDocument Render(string? markdown, Action<int>? onToggleChecklist = null)
+    public static FlowDocument Render(string? markdown, Action<int>? onToggleChecklist = null, double fontSize = 11.5)
     {
+        double scale = fontSize / 11.5;
         var doc = new FlowDocument
         {
             FontFamily = UiFont,
-            FontSize = 11.5,
+            FontSize = fontSize,
             Foreground = TextPrimary,
             PagePadding = new Thickness(2, 2, 4, 2),
             TextAlignment = TextAlignment.Left
@@ -47,29 +48,29 @@ public static class MarkdownRenderer
             switch (block)
             {
                 case MarkdownHeading h:
-                    doc.Blocks.Add(BuildHeading(h));
+                    doc.Blocks.Add(BuildHeading(h, scale));
                     break;
                 case MarkdownCodeBlock code:
-                    doc.Blocks.Add(BuildCodeBlock(code));
+                    doc.Blocks.Add(BuildCodeBlock(code, scale));
                     break;
                 case MarkdownQuote q:
-                    doc.Blocks.Add(BuildQuote(q));
+                    doc.Blocks.Add(BuildQuote(q, scale));
                     break;
                 case MarkdownHorizontalRule:
                     doc.Blocks.Add(BuildHorizontalRule());
                     break;
                 case MarkdownChecklistItem check:
-                    doc.Blocks.Add(BuildChecklist(check, onToggleChecklist));
+                    doc.Blocks.Add(BuildChecklist(check, onToggleChecklist, scale));
                     break;
                 case MarkdownBulletItem bullet:
-                    doc.Blocks.Add(BuildListLine("•  ", bullet.Text, bullet.IndentLevel));
+                    doc.Blocks.Add(BuildListLine("•  ", bullet.Text, bullet.IndentLevel, scale));
                     break;
                 case MarkdownNumberedItem numbered:
-                    doc.Blocks.Add(BuildListLine($"{numbered.Number}. ", numbered.Text, numbered.IndentLevel));
+                    doc.Blocks.Add(BuildListLine($"{numbered.Number}. ", numbered.Text, numbered.IndentLevel, scale));
                     break;
                 case MarkdownParagraph p:
-                    var para = new Paragraph { Margin = new Thickness(0, 0, 0, 6), LineHeight = 17 };
-                    AppendInlines(para.Inlines, p.Text);
+                    var para = new Paragraph { Margin = new Thickness(0, 0, 0, 6), LineHeight = 17 * scale };
+                    AppendInlines(para.Inlines, p.Text, scale);
                     doc.Blocks.Add(para);
                     break;
             }
@@ -78,7 +79,7 @@ public static class MarkdownRenderer
         return doc;
     }
 
-    private static Paragraph BuildHeading(MarkdownHeading h)
+    private static Paragraph BuildHeading(MarkdownHeading h, double scale)
     {
         double size = h.Level switch
         {
@@ -89,16 +90,16 @@ public static class MarkdownRenderer
 
         var p = new Paragraph
         {
-            FontSize = size,
+            FontSize = size * scale,
             FontWeight = FontWeights.SemiBold,
             Foreground = Brushes.White,
             Margin = new Thickness(0, 2, 0, 5)
         };
-        AppendInlines(p.Inlines, h.Text);
+        AppendInlines(p.Inlines, h.Text, scale);
         return p;
     }
 
-    private static BlockUIContainer BuildCodeBlock(MarkdownCodeBlock code)
+    private static BlockUIContainer BuildCodeBlock(MarkdownCodeBlock code, double scale)
     {
         var border = new Border
         {
@@ -112,7 +113,7 @@ public static class MarkdownRenderer
             {
                 Text = code.Code,
                 FontFamily = MonoFont,
-                FontSize = 10.8,
+                FontSize = 10.8 * scale,
                 Foreground = BrushFrom("#D8D8D8"),
                 TextWrapping = TextWrapping.Wrap
             }
@@ -120,16 +121,16 @@ public static class MarkdownRenderer
         return new BlockUIContainer(border) { Margin = new Thickness(0) };
     }
 
-    private static BlockUIContainer BuildQuote(MarkdownQuote q)
+    private static BlockUIContainer BuildQuote(MarkdownQuote q, double scale)
     {
         var tb = new TextBlock
         {
-            FontSize = 11.5,
+            FontSize = 11.5 * scale,
             Foreground = BrushFrom("#B8B8B8"),
             FontStyle = FontStyles.Italic,
             TextWrapping = TextWrapping.Wrap
         };
-        AppendTextBlockInlines(tb, q.Text);
+        AppendTextBlockInlines(tb, q.Text, scale);
 
         var border = new Border
         {
@@ -153,7 +154,7 @@ public static class MarkdownRenderer
         { Margin = new Thickness(0) };
     }
 
-    private static Paragraph BuildChecklist(MarkdownChecklistItem item, Action<int>? onToggle)
+    private static Paragraph BuildChecklist(MarkdownChecklistItem item, Action<int>? onToggle, double scale)
     {
         var cb = new WpfCheckBox
         {
@@ -168,7 +169,7 @@ public static class MarkdownRenderer
             cb.Click += (_, _) => onToggle(lineIdx);
         }
 
-        var p = new Paragraph { Margin = new Thickness(2 + item.IndentLevel * 12, 0, 0, 4), LineHeight = 17 };
+        var p = new Paragraph { Margin = new Thickness(2 + item.IndentLevel * 12, 0, 0, 4), LineHeight = 17 * scale };
         p.Inlines.Add(new InlineUIContainer(cb) { BaselineAlignment = BaselineAlignment.Center });
 
         var span = new Span();
@@ -177,26 +178,26 @@ public static class MarkdownRenderer
             span.Foreground = TextMuted;
             span.TextDecorations = TextDecorations.Strikethrough;
         }
-        AppendInlines(span.Inlines, item.Text);
+        AppendInlines(span.Inlines, item.Text, scale);
         p.Inlines.Add(span);
         return p;
     }
 
-    private static Paragraph BuildListLine(string marker, string text, int indentLevel)
+    private static Paragraph BuildListLine(string marker, string text, int indentLevel, double scale)
     {
         var p = new Paragraph
         {
             Margin = new Thickness(4 + indentLevel * 12, 0, 0, 4),
             TextIndent = -10,
             Padding = new Thickness(10, 0, 0, 0),
-            LineHeight = 17
+            LineHeight = 17 * scale
         };
         p.Inlines.Add(new Run(marker) { Foreground = TextMuted });
-        AppendInlines(p.Inlines, text);
+        AppendInlines(p.Inlines, text, scale);
         return p;
     }
 
-    private static void AppendInlines(InlineCollection target, string text)
+    private static void AppendInlines(InlineCollection target, string text, double scale)
     {
         foreach (var token in MarkdownService.ParseInlines(text))
         {
@@ -215,7 +216,7 @@ public static class MarkdownRenderer
                     target.Add(new Run($" {token.Text} ")
                     {
                         FontFamily = MonoFont,
-                        FontSize = 10.8,
+                        FontSize = 10.8 * scale,
                         Background = CodeBg,
                         Foreground = BrushFrom("#F0C674")
                     });
@@ -238,9 +239,9 @@ public static class MarkdownRenderer
         }
     }
 
-    private static void AppendTextBlockInlines(TextBlock tb, string text)
+    private static void AppendTextBlockInlines(TextBlock tb, string text, double scale)
     {
-        AppendInlines(tb.Inlines, text);
+        AppendInlines(tb.Inlines, text, scale);
     }
 
     private static void OpenUrl(string url)

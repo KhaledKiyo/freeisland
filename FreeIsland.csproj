@@ -21,6 +21,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Resource Include="Assets\TimerComplete.wav" />
     <ProjectReference Include="FreeIsland.Core\FreeIsland.Core.csproj" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />

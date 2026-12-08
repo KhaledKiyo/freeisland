@@ -9,6 +9,7 @@ public sealed class NotesViewModel : INotifyPropertyChanged
     private readonly INotesStore _store;
     private string _text = string.Empty;
     private bool _isPreviewMode;
+    private string? _loadError;
     private string? _saveError;
     private bool _isDirty;
     private bool _isSaving;
@@ -50,6 +51,12 @@ public sealed class NotesViewModel : INotifyPropertyChanged
         }
     }
 
+    public string? LoadError
+    {
+        get => _loadError;
+        private set { if (_loadError == value) return; _loadError = value; OnPropertyChanged(); }
+    }
+
     public bool IsDirty
     {
         get => _isDirty;
@@ -66,7 +73,14 @@ public sealed class NotesViewModel : INotifyPropertyChanged
     public int LineCount => MarkdownService.CountLines(Text);
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public void Load() => Text = _store.Load();
+    public void Load()
+    {
+        NotesLoadResult result = _store.Load();
+        Text = result.Text;
+        LoadError = result.Error;
+        SaveError = null;
+        IsDirty = false;
+    }
     public void MarkDirty() { IsDirty = true; SaveError = null; }
     public (string Text, int CaretIndex) WrapSelection(int start, int length, string marker) => NotesEditingService.WrapSelection(Text, start, length, marker);
     public (string Text, int CaretIndex) PrefixLine(int caret, string prefix) => NotesEditingService.PrefixLine(Text, caret, prefix);

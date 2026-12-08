@@ -3,6 +3,8 @@ using System.Text.Json;
 
 namespace FreeIsland.Services;
 
+public sealed record ClipHistoryLoadResult(List<ClipItem> Items, bool Succeeded, string? ErrorMessage = null);
+
 public static class ClipStorageService
 {
     private static readonly object LoadStateLock = new();
@@ -22,6 +24,9 @@ public static class ClipStorageService
         clip.CopiedAtUtc < nowUtc.AddDays(-retentionDays);
 
     public static List<ClipItem> Load(string? baseDir = null)
+        => LoadWithStatus(baseDir).Items;
+
+    public static ClipHistoryLoadResult LoadWithStatus(string? baseDir = null)
     {
         var path = baseDir is null ? ClipsPath : Path.Combine(baseDir, "clips.json");
         try
@@ -30,18 +35,18 @@ public static class ClipStorageService
             var loaded = JsonSerializer.Deserialize<List<ClipItem>>(json);
             if (loaded is null) throw new JsonException("Clip history did not contain a list.");
             lock (LoadStateLock) FailedLoads.Remove(Path.GetFullPath(path));
-            return loaded;
+            return new ClipHistoryLoadResult(loaded, Succeeded: true);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             lock (LoadStateLock) FailedLoads.Remove(Path.GetFullPath(path));
-            return [];
+            return new ClipHistoryLoadResult([], Succeeded: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             lock (LoadStateLock) FailedLoads.Add(Path.GetFullPath(path));
             AppLog.Write($"Could not load clips from {path}; writes are disabled until a successful reload", ex);
-            return [];
+            return new ClipHistoryLoadResult([], Succeeded: false, ex.Message);
         }
     }
 

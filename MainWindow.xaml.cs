@@ -12,25 +12,13 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using FreeIsland.Services;
+using FreeIsland.Views;
 using Microsoft.Win32;
 using DragEventArgs = System.Windows.DragEventArgs;
 using MouseEventArgs = System.Windows.Input.MouseEventArgs;
 using Point = System.Windows.Point;
 
 namespace FreeIsland;
-
-public sealed record ShelfFileItem(
-    string FileName,
-    string FullPath,
-    string Subtitle,
-    ImageSource? Thumbnail,
-    bool IsDirectory,
-    bool Exists,
-    long SizeBytes,
-    bool IsManagedTemp = false)
-{
-    public string TooltipText => $"{FileName}\n{Subtitle}\n{FullPath}";
-}
 
     internal enum OsdIconKind
     {
@@ -51,8 +39,6 @@ public partial class MainWindow : Window
     private const double MaxExpandedHeight = 320;
     private const double FullscreenNotchWidth = 76;
     private const double FullscreenNotchHeight = 14;
-    private const double WaveFrequency = 0.24;
-    private const double WavePeriod = Math.PI * 2 / WaveFrequency;
     private const int WmDpiChanged = 0x02E0;
     private const int WmDeviceChange = 0x0219;
 
@@ -68,16 +54,15 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _collapseTimer;
     private readonly DispatcherTimer _hoverExpandTimer;
     private readonly DispatcherTimer _focusTimer;
+    private readonly DispatcherTimer _focusCompletionDisplayTimer;
     private readonly DispatcherTimer _equalizerTimer;
     private readonly DispatcherTimer _systemStatusTimer;
-    private readonly DispatcherTimer _waveTimer;
     private readonly DispatcherTimer _osdTimer;
     private readonly DispatcherTimer _badgeTimer;
     private readonly DispatcherTimer _notesSaveTimer;
     private readonly DispatcherTimer _clipRetentionTimer;
     private readonly DispatcherTimer _audioDeviceRefreshTimer;
 
-    private readonly ObservableCollection<ShelfFileItem> _shelfFiles = [];
     private readonly ClipsViewModel _clipsViewModel = new();
     private readonly NotesViewModel _notesViewModel;
     private ObservableCollection<ClipItem> _clipHistory => _clipsViewModel.Items;
@@ -86,14 +71,43 @@ public partial class MainWindow : Window
     private readonly FrameworkElement[] _tabPanels;
     private readonly TranslateTransform[] _tabSlideTransforms;
     private readonly TranslateTransform _compactBadgeTransform;
-    private readonly TranslateTransform _wavePhaseTransform = new();
-    private readonly TranslateTransform _waveThumbTransform = new();
-    private readonly RectangleGeometry _wavePlayedClip = new();
-    private readonly RectangleGeometry _waveTrackClip = new();
     private readonly object _mediaUpdateLock = new();
     private readonly AppSettings _settings;
 
-    private Point _dragStartPoint;
+    private Grid MediaPanel => MediaPlayerView.MediaPanel;
+    private FrameworkElement ToolsPanel => SystemPanel;
+    private System.Windows.Controls.ComboBox AudioOutputCombo => SystemPanel.AudioOutputCombo;
+    private System.Windows.Controls.TextBlock NetworkStatusText => SystemPanel.NetworkStatusText;
+    private System.Windows.Controls.TextBlock AudioOutputStatusText => SystemPanel.AudioOutputStatusText;
+    private System.Windows.Controls.Button MuteBtn => SystemPanel.MuteBtn;
+    private System.Windows.Controls.Slider VolumeSlider => SystemPanel.VolumeSlider;
+    private System.Windows.Controls.TextBlock VolumePercentText => SystemPanel.VolumePercentText;
+    private System.Windows.Shapes.Path VolumeOnIcon => SystemPanel.VolumeOnIcon;
+    private System.Windows.Shapes.Path VolumeMuteIcon => SystemPanel.VolumeMuteIcon;
+    private System.Windows.Controls.Slider BrightnessSlider => SystemPanel.BrightnessSlider;
+    private System.Windows.Controls.TextBlock BrightnessUnavailableText => SystemPanel.BrightnessUnavailableText;
+    private System.Windows.Controls.TextBlock BrightnessPercentText => SystemPanel.BrightnessPercentText;
+    private System.Windows.Controls.TextBlock BrightnessStatusText => SystemPanel.BrightnessStatusText;
+    private System.Windows.Controls.TextBlock BatteryStatusText => SystemPanel.BatteryStatusText;
+    private System.Windows.Controls.Button TimerOptionsBtn => SystemPanel.TimerOptionsBtn;
+    private System.Windows.Controls.Button TimerStartPauseBtn => SystemPanel.TimerStartPauseBtn;
+    private System.Windows.Controls.Primitives.Popup TimerOptionsPopup => SystemPanel.TimerOptionsPopup;
+    private System.Windows.Controls.Primitives.Popup CustomTimerPopup => SystemPanel.CustomTimerPopup;
+    private System.Windows.Controls.TextBlock CustomTimerErrorText => SystemPanel.CustomTimerErrorText;
+    private System.Windows.Controls.TextBlock SystemActionStatusText => SystemPanel.SystemActionStatusText;
+    private System.Windows.Controls.Image ExpandedAlbumArt => MediaPlayerView.AlbumArtImage;
+    private Grid MediaTitleHost => MediaPlayerView.TitleHost;
+    private System.Windows.Controls.TextBlock MediaTitleText => MediaPlayerView.TitleText;
+    private System.Windows.Controls.TextBlock MediaArtistText => MediaPlayerView.ArtistText;
+    private System.Windows.Controls.TextBlock MediaContextText => MediaPlayerView.ContextText;
+    private TranslateTransform MediaTitleScrollTransform => MediaPlayerView.TitleScrollTransform;
+    private System.Windows.Controls.Button PrevMediaBtn => MediaPlayerView.PreviousButton;
+    private System.Windows.Controls.Button PlayPauseBtn => MediaPlayerView.PlayPauseButton;
+    private System.Windows.Controls.Button NextMediaBtn => MediaPlayerView.NextButton;
+    private System.Windows.Shapes.Path PlayIcon => MediaPlayerView.PlayPath;
+    private System.Windows.Shapes.Path PauseIcon => MediaPlayerView.PausePath;
+    private WaveformTimeline WaveTimeline => MediaPlayerView.Timeline;
+
     private IslandPresentationState _islandPresentation;
     private bool _isExpanded => _islandPresentation.IsExpanded;
     private bool _isFullscreenCompact => _islandPresentation.IsFullscreenCompact;
@@ -113,13 +127,9 @@ public partial class MainWindow : Window
     private bool _updatingBrightnessFromOs;
     private bool _updatingAudioOutputSelection;
     private SettingsWindow? _settingsWindow;
-    private bool _isWaveSeeking;
-    private bool _isWaveHovered;
-    private TimeSpan _waveSeekPreviewPosition;
     private int _expandedTransitionVersion;
     private int _islandSizeTransitionVersion;
     private int _compactSurfaceTransitionVersion;
-    private bool _wavePhaseAnimationRunning;
     private int _tabTransitionVersion;
     private int _tabSelectionTransitionVersion;
     private int _mediaTransitionVersion;
@@ -129,14 +139,17 @@ public partial class MainWindow : Window
     private HwndSource? _windowHwndSource;
     private bool _lastPowerLineOnline;
     private MediaInfo? _pendingMediaInfo;
+    private MediaInfo? _latestMediaInfo;
     private bool _mediaUpdateScheduled;
     private string _osdText = string.Empty;
     private TabId _currentTab = TabId.Media;
 
     private TimeSpan _focusRemaining = TimeSpan.FromMinutes(25);
     private DateTimeOffset _focusDeadlineUtc;
-    private int _focusPresetMinutes = 25;
+    private TimeSpan _focusPresetDuration = TimeSpan.FromMinutes(25);
     private bool _focusRunning;
+    private bool _timerCompletionVisible;
+    private SoundPlayer? _timerCompletionPlayer;
     private int _systemStatusRefreshVersion;
     private int _currentVolume = 100;
     private int _currentBrightness = 100;
@@ -147,17 +160,11 @@ public partial class MainWindow : Window
     private bool _closeAfterNotesSave;
 
     // Media timeline state
-    private TimeSpan _mediaPosition = TimeSpan.Zero;
-    private TimeSpan _mediaDuration = TimeSpan.Zero;
     private DateTimeOffset _mediaUpdated = DateTimeOffset.UtcNow;
-    private double _mediaPlaybackRate = 1.0;
-    private string? _currentMediaArtIdentity;
     private bool _mediaIsPlaying;
     private double _equalizerPhase;
     private readonly double[] _equalizerLevels = new double[12];
     private readonly System.Windows.Controls.Border[] _equalizerBars;
-    private double _waveGeometryWidth;
-    private double _waveGeometryHeight;
     private Color? _currentDominantColor;
     private double _monitorBaseTop;
 
@@ -174,15 +181,26 @@ public partial class MainWindow : Window
         _speedTestService = services.SpeedTest;
         _notesViewModel = new NotesViewModel(services.Notes);
         InitializeComponent();
-
-        WaveTrackClipHost.Clip = _waveTrackClip;
-        WavePlayedClipHost.Clip = _wavePlayedClip;
-        WavePlayedPath.RenderTransform = _wavePhaseTransform;
-        WaveThumb.RenderTransform = _waveThumbTransform;
-        WaveThumbGlow.RenderTransform = _waveThumbTransform;
+        SystemPanel.AudioOutputChanged += AudioOutputCombo_SelectionChanged;
+        SystemPanel.VolumeChanged += VolumeSlider_ValueChanged;
+        SystemPanel.BrightnessChanged += BrightnessSlider_ValueChanged;
+        SystemPanel.MuteRequested += MuteBtn_Click;
+        SystemPanel.SnipRequested += SnipBtn_Click;
+        SystemPanel.TimerOptionsRequested += TimerOptionsBtn_Click;
+        SystemPanel.TimerToggleRequested += TimerStartPauseBtn_Click;
+        SystemPanel.TimerPresetRequested += TimerPresetBtn_Click;
+        SystemPanel.CustomTimerRequested += CustomTimerOptionBtn_Click;
+        SystemPanel.CustomTimerStartRequested += CustomTimerStartBtn_Click;
+        ShelfPanel.Configure(_services.Shelf, ExtractAppIcon, ExtractDirectoryIcon);
+        ShelfPanel.ItemCountChanged += count =>
+            TabShelfBtn.Content = count > 0 ? $"Shelf ({count})" : "Shelf";
+        MediaPlayerView.PreviousRequested += PrevMediaBtn_Click;
+        MediaPlayerView.PlayPauseRequested += PlayPauseBtn_Click;
+        MediaPlayerView.NextRequested += NextMediaBtn_Click;
+        WaveTimeline.SeekRequested += target => _ = SeekMediaAsync(target);
 
         _tabButtons = [TabMediaBtn, TabShelfBtn, TabClipsBtn, TabNotesBtn, TabAppsBtn, TabToolsBtn, TabSpeedBtn];
-        _tabPanels = [MediaPanel, ShelfPanel, ClipsPanel, NotesPanel, AppsPanel, ToolsPanel, SpeedPanel];
+        _tabPanels = [MediaPanel, ShelfPanel, ClipsPanel, NotesPanel, AppsPanel, SystemPanel, SpeedPanel];
         _tabSlideTransforms = new TranslateTransform[_tabPanels.Length];
         for (int i = 0; i < _tabPanels.Length; i++)
         {
@@ -192,7 +210,6 @@ public partial class MainWindow : Window
         _compactBadgeTransform = new TranslateTransform(0, 0);
         CompactBadgeText.RenderTransform = _compactBadgeTransform;
         _settings = SettingsService.Load();
-        ShelfItemsControl.ItemsSource = _shelfFiles;
         ClipsPanel.DataContext = _clipsViewModel;
         NotesPanel.DataContext = _notesViewModel;
         ClipsPanel.ItemSelected += ClipItem_MouseLeftButtonDown;
@@ -212,6 +229,8 @@ public partial class MainWindow : Window
         NotesPanel.PreviewModeRequested += NotesPreviewModeBtn_Click;
         NotesPanel.CopyRequested += CopyNotesBtn_Click;
         NotesPanel.ClearRequested += ClearNotesBtn_Click;
+        NotesPanel.ZoomInRequested += NotesZoomInBtn_Click;
+        NotesPanel.ZoomOutRequested += NotesZoomOutBtn_Click;
         NotesPanel.EditorFocusRequested += NotesTextBox_PreviewMouseLeftButtonDown;
         NotesPanel.EditorKeyDown += NotesTextBox_PreviewKeyDown;
         NotesPanel.EditorLostFocus += NotesTextBox_LostFocus;
@@ -238,6 +257,13 @@ public partial class MainWindow : Window
 
         _focusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _focusTimer.Tick += FocusTimer_Tick;
+        _focusCompletionDisplayTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _focusCompletionDisplayTimer.Tick += (_, _) =>
+        {
+            _focusCompletionDisplayTimer.Stop();
+            _timerCompletionVisible = false;
+            UpdateTimerUi();
+        };
 
         _systemStatusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         _systemStatusTimer.Tick += (_, _) =>
@@ -259,9 +285,6 @@ public partial class MainWindow : Window
             _audioService.Initialize();
             RefreshAudioOutputDevices();
         };
-
-        _waveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
-        _waveTimer.Tick += (_, _) => RenderWaveProgress();
 
         _equalizerBars =
         [
@@ -299,6 +322,7 @@ public partial class MainWindow : Window
         _mediaService.MediaChanged += OnMediaChanged;
         _audioService.VolumeChanged += OnVolumeChanged;
         _brightnessService.BrightnessChanged += OnBrightnessChanged;
+        _brightnessService.OperationFailed += OnBrightnessOperationFailed;
         _clipboardService.TextCopied += OnClipboardTextCopied;
         _fullscreenService.DisplayStateChanged += OnDisplayStateChanged;
         _lockKeyService.LockKeyChanged += OnLockKeyChanged;
@@ -314,7 +338,7 @@ public partial class MainWindow : Window
         LoadSavedClips();
         LoadNotes();
         await LoadPinnedAppsAsync();
-        await LoadShelfItemsAsync();
+        await ShelfPanel.LoadAsync();
         _audioService.Initialize();
         RefreshAudioOutputDevices();
         RefreshSystemStatus();
@@ -339,9 +363,8 @@ public partial class MainWindow : Window
         _collapseTimer.Stop();
         _hoverExpandTimer.Stop();
         _focusTimer.Stop();
+        _focusCompletionDisplayTimer.Stop();
         _systemStatusTimer.Stop();
-        _waveTimer.Stop();
-        StopWavePhaseAnimation();
         _osdTimer.Stop();
         _badgeTimer.Stop();
         _clipRetentionTimer.Stop();
@@ -352,6 +375,8 @@ public partial class MainWindow : Window
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _windowHwndSource?.RemoveHook(MainWindowWindowProc);
         _windowHwndSource = null;
+        _timerCompletionPlayer?.Dispose();
+        _timerCompletionPlayer = null;
         DisposeSpeedTest();
     }
 
@@ -503,9 +528,10 @@ public partial class MainWindow : Window
         _isDraggingOver
         || _isDraggingApp
         || _isDialogOpen
+        || _appsIsAdding
         || NotesTextBox.IsKeyboardFocusWithin
         || ClipsSearchBox.IsKeyboardFocusWithin
-        || CustomTimerMinutesBox.IsKeyboardFocusWithin
+        || CustomTimerPopup.IsOpen
         || Mouse.Captured is not null;
 
     private void IslandBorder_MouseLeave(object sender, MouseEventArgs e)
@@ -615,17 +641,8 @@ public partial class MainWindow : Window
 
     private void UpdateWaveTimerState()
     {
-        bool animateWave = !_settings.ReduceMotion && _isExpanded && _currentTab == TabId.Media && _mediaIsPlaying;
-        if (animateWave)
-        {
-            _waveTimer.Start();
-            StartWavePhaseAnimation();
-        }
-        else
-        {
-            _waveTimer.Stop();
-            StopWavePhaseAnimation();
-        }
+        bool animateWave = _isExpanded && _currentTab == TabId.Media && _mediaIsPlaying;
+        WaveTimeline.SetAnimationState(animateWave, _settings.ReduceMotion);
     }
 
     private void SetExpanded(bool expand)
@@ -661,7 +678,9 @@ public partial class MainWindow : Window
             IslandBorder.Opacity = 1.0;
             if (_isFullscreenCompact)
             {
-                AnimateDouble(this, TopProperty, _monitorBaseTop + (_settings.FloatingTop ? 6 : 0), TimeSpan.FromMilliseconds(180), ease);
+                // Keep the expanded surface under a pointer at the screen edge; moving it down
+                // for the floating-top preference makes hover expansion immediately collapse.
+                AnimateDouble(this, TopProperty, _monitorBaseTop, TimeSpan.FromMilliseconds(180), ease);
             }
 
             FullscreenNotchView.Visibility = Visibility.Collapsed;
@@ -697,7 +716,7 @@ public partial class MainWindow : Window
             }
 
             UpdateWaveTimerState();
-            RenderWaveProgress();
+            WaveTimeline.RefreshDisplay();
             if (ToolsPanel.Visibility == Visibility.Visible)
             {
                 RefreshSystemControls();
@@ -713,8 +732,7 @@ public partial class MainWindow : Window
             }
             WindowHelper.SetNoActivate(this, true);
             _brightnessService.SetPollingEnabled(false);
-            _waveTimer.Stop();
-            StopWavePhaseAnimation();
+            WaveTimeline.SetAnimationState(false, _settings.ReduceMotion);
             UpdateCompactAdaptiveLayout();
 
             void BeginCollapseResize()
@@ -903,7 +921,7 @@ public partial class MainWindow : Window
         TabId.Clips => (424, 300),
         TabId.Notes => (432, 275),
         TabId.Apps => (444, 220),
-        TabId.System => (420, 210),
+        TabId.System => (440, 252),
         TabId.Speed => (424, 186),
         _ => (420, 182)
     };
@@ -1287,7 +1305,6 @@ public partial class MainWindow : Window
         {
             if (_mediaIsPlaying)
                 StartEqualizer();
-            RebuildWaveGeometry();
             UpdateWaveTimerState();
         }
 
@@ -1300,11 +1317,8 @@ public partial class MainWindow : Window
 
     private void ApplyReducedMotionImmediately()
     {
-        _waveTimer.Stop();
-        StopWavePhaseAnimation();
-        _wavePhaseTransform.X = 0;
-        RebuildWaveGeometry();
-        RenderWaveProgress();
+        WaveTimeline.SetAnimationState(false, reduceMotion: true);
+        WaveTimeline.ResetAnimation();
         _equalizerTimer.Stop();
         double[] equalizerHeights = [4, 6, 9, 13, 11, 16, 14, 12, 15, 10, 7, 4];
         for (int i = 0; i < _equalizerBars.Length; i++)
@@ -1423,7 +1437,6 @@ public partial class MainWindow : Window
 
     private void ApplyClipboardCaptureSetting()
     {
-        _clipsViewModel.CaptureEnabled = _settings.CaptureClipboardHistory;
         if (!_clipboardInitialized) return;
         if (_clipboardService.SetMonitoring(_settings.CaptureClipboardHistory)) return;
 
@@ -1500,19 +1513,10 @@ public partial class MainWindow : Window
         }
 
         var accentBrush = new SolidColorBrush(targetAccent);
-        WavePlayedPath.Stroke = accentBrush;
-        WaveThumb.Fill = accentBrush;
-        WaveThumbGlow.Fill = new RadialGradientBrush
-        {
-            GradientStops =
-            [
-                new GradientStop(Color.FromArgb(0x55, targetAccent.R, targetAccent.G, targetAccent.B), 0),
-                new GradientStop(Color.FromArgb(0x00, targetAccent.R, targetAccent.G, targetAccent.B), 1)
-            ]
-        };
+        WaveTimeline.SetAccentBrush(accentBrush);
         foreach (var bar in _equalizerBars)
             bar.Background = accentBrush;
-        PlayPauseBtn.Background = accentBrush;
+        MediaPlayerView.ApplyAccentBrush(accentBrush);
         SpeedProgressFill.Background = accentBrush;
         UpdateMiniNotchIndicator(targetAccent);
     }

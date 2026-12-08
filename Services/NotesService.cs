@@ -1,4 +1,5 @@
 using System.IO;
+using FreeIsland.Core.Notes;
 
 namespace FreeIsland.Services;
 
@@ -13,24 +14,27 @@ public static class NotesService
     private static readonly string NotesPath = Path.Combine(NotesDir, "notes.txt");
 
     public static string Load(string? baseDir = null)
+        => LoadWithStatus(baseDir).Text;
+
+    public static NotesLoadResult LoadWithStatus(string? baseDir = null)
     {
         var path = baseDir is null ? NotesPath : Path.Combine(baseDir, "notes.txt");
         try
         {
             string contents = File.ReadAllText(path);
             lock (LoadStateLock) FailedLoads.Remove(Path.GetFullPath(path));
-            return contents;
+            return new NotesLoadResult(contents);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             lock (LoadStateLock) FailedLoads.Remove(Path.GetFullPath(path));
-            return string.Empty;
+            return new NotesLoadResult(string.Empty);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             lock (LoadStateLock) FailedLoads.Add(Path.GetFullPath(path));
             AppLog.Write($"Could not load notes from {path}; writes are disabled until a successful reload", ex);
-            return string.Empty;
+            return new NotesLoadResult(string.Empty, ex.Message);
         }
     }
 

@@ -1,0 +1,81 @@
+<UserControl x:Class="FreeIsland.Views.WaveformTimeline"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AutomationProperties.Name="Playback position">
+    <Grid x:Name="MediaTimelinePanel" Margin="0">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+
+        <TextBlock x:Name="MediaTimeElapsed"
+                   Grid.Column="0"
+                   Text="0:00"
+                   Foreground="#7A7A7A"
+                   FontSize="10"
+                   Typography.NumeralAlignment="Tabular"
+                   VerticalAlignment="Center"
+                   Margin="0,0,8,0"/>
+
+        <Grid x:Name="WaveProgressHost"
+              Grid.Column="1"
+              Height="24"
+              Background="Transparent"
+              Cursor="Hand"
+              IsEnabled="False"
+              SizeChanged="WaveProgressHost_SizeChanged"
+              MouseLeftButtonDown="WaveProgressHost_MouseLeftButtonDown"
+              MouseLeftButtonUp="WaveProgressHost_MouseLeftButtonUp"
+              MouseMove="WaveProgressHost_MouseMove"
+              MouseLeave="WaveProgressHost_MouseLeave"
+              LostMouseCapture="WaveProgressHost_LostMouseCapture">
+            <Grid x:Name="WaveTrackClipHost" ClipToBounds="True">
+                <Path x:Name="WaveTrackPath"
+                      Stroke="#686868"
+                      Stretch="None"
+                      StrokeThickness="1"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round"/>
+            </Grid>
+            <Grid x:Name="WavePlayedClipHost">
+                <Path x:Name="WavePlayedPath"
+                      Stroke="#F5F5F5"
+                      Stretch="None"
+                      StrokeThickness="1"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round"
+                      StrokeLineJoin="Round"/>
+            </Grid>
+            <Canvas IsHitTestVisible="False">
+                <Ellipse x:Name="WaveThumb" Width="7" Height="7" Fill="#FFFFFF" Canvas.Top="4.5" Canvas.Left="-3.5"/>
+                <Border x:Name="WaveSeekPreview"
+                        Width="48"
+                        Height="18"
+                        Canvas.Top="-23"
+                        Visibility="Collapsed"
+                        Background="#F0222222"
+                        BorderBrush="#70484848"
+                        BorderThickness="1"
+                        CornerRadius="5">
+                    <TextBlock x:Name="WaveSeekPreviewText"
+                               Foreground="#F5F5F5"
+                               FontSize="9.5"
+                               FontWeight="Medium"
+                               Typography.NumeralAlignment="Tabular"
+                               TextAlignment="Center"
+                               VerticalAlignment="Center"/>
+                </Border>
+            </Canvas>
+        </Grid>
+
+        <TextBlock x:Name="MediaTimeDuration"
+                   Grid.Column="2"
+                   Text="0:00"
+                   Foreground="#7A7A7A"
+                   FontSize="10"
+                   Typography.NumeralAlignment="Tabular"
+                   VerticalAlignment="Center"
+                   Margin="8,0,0,0"/>
+    </Grid>
+</UserControl>

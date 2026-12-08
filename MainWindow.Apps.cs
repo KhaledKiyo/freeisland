@@ -20,10 +20,19 @@ using Point = System.Windows.Point;
 
 namespace FreeIsland;
 
-public sealed record PinnedAppViewItem(string Name, string ExecutablePath, ImageSource? Icon);
+public sealed record PinnedAppViewItem(string Name, string ExecutablePath, ImageSource? Icon)
+{
+    public string IconFallbackText => string.IsNullOrWhiteSpace(Name) ? "?" : Name.Trim()[..1].ToUpperInvariant();
+}
 
 public partial class MainWindow
 {
+    private string? _appsLoadError;
+    private string? _appsSaveError;
+    private bool _appsIsLoading;
+    private bool _appsIsAdding;
+    private bool _isConfirmingClearApps;
+
     private const uint SHGFI_ICON = 0x000000100;
     private const uint SHGFI_LARGEICON = 0x000000000;
 
@@ -90,33 +99,86 @@ public partial class MainWindow
 
     private async Task LoadPinnedAppsAsync()
     {
-        var apps = await Task.Run(() => _services.Apps.Load()
-            .Select(app => new PinnedAppViewItem(app.Name, app.ExecutablePath, ExtractAppIcon(app.ExecutablePath)))
-            .ToArray());
-        foreach (var app in apps)
+        _appsIsLoading = true;
+        UpdateAppsStorageState();
+        try
         {
-            _pinnedApps.Add(app);
+            PinnedAppsLoadResult loadResult = await Task.Run(() => _services.Apps.Load());
+            _appsLoadError = loadResult.Error;
+            _appsSaveError = null;
+
+            PinnedAppViewItem[] apps = _appsLoadError is null
+                ? await Task.Run(() => loadResult.Items
+                    .Select(app => new PinnedAppViewItem(app.Name, app.ExecutablePath, ExtractAppIcon(app.ExecutablePath)))
+                    .ToArray())
+                : [];
+
+            _pinnedApps.Clear();
+            foreach (var app in apps)
+            {
+                _pinnedApps.Add(app);
+            }
         }
-        UpdateAppsHeader();
+        finally
+        {
+            _appsIsLoading = false;
+            UpdateAppsHeader();
+            UpdateAppsStorageState();
+        }
     }
 
-    private void PinApp(string path)
+    private async Task PinAppsAsync(IEnumerable<string> paths)
     {
-        if (string.IsNullOrWhiteSpace(path)) return;
-        if (_pinnedApps.Any(a => string.Equals(a.ExecutablePath, path, StringComparison.OrdinalIgnoreCase)))
-            return;
+        if (_appsLoadError is not null || _appsIsAdding) return;
 
-        string name = Path.GetFileNameWithoutExtension(path);
-        if (string.IsNullOrWhiteSpace(name)) name = path;
+        var knownPaths = _pinnedApps
+            .Select(app => app.ExecutablePath)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var candidates = new List<(string Name, string Path)>();
+        foreach (string path in paths)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !IsAppShortcutFile(path) || !File.Exists(path) || !knownPaths.Add(path))
+                continue;
 
-        _pinnedApps.Add(new PinnedAppViewItem(name, path, ExtractAppIcon(path)));
-        SavePinnedApps();
-        UpdateAppsHeader();
+            string name = Path.GetFileNameWithoutExtension(path);
+            if (string.IsNullOrWhiteSpace(name)) name = path;
+            candidates.Add((name, path));
+        }
+
+        if (candidates.Count == 0) return;
+
+        _appsIsAdding = true;
+        UpdateAppsStorageState();
+        try
+        {
+            var apps = await Task.Run(() => candidates
+                .Select(candidate => new PinnedAppViewItem(
+                    candidate.Name,
+                    candidate.Path,
+                    ExtractAppIcon(candidate.Path)))
+                .ToArray());
+
+            foreach (var app in apps)
+                _pinnedApps.Add(app);
+
+            UpdateAppsHeader();
+            SavePinnedApps();
+        }
+        finally
+        {
+            _appsIsAdding = false;
+            UpdateAppsStorageState();
+        }
     }
 
-    private void SavePinnedApps()
+    private bool SavePinnedApps()
     {
-        _services.Apps.Save(_pinnedApps.Select(a => new PinnedAppItem(a.Name, a.ExecutablePath)));
+        PinnedAppsSaveResult result = _services.Apps.Save(
+            _pinnedApps.Select(app => new PinnedAppItem(app.Name, app.ExecutablePath)).ToArray());
+        _appsSaveError = result.Success ? null : result.Error ?? "The pinned app list could not be saved.";
+        UpdateAppsHeader();
+        UpdateAppsStorageState();
+        return result.Success;
     }
 
     private static ImageSource? ExtractAppIcon(string path)
@@ -218,7 +280,7 @@ public partial class MainWindow
         }
     }
 
-    private void AddAppBtn_Click(object sender, RoutedEventArgs e)
+    private async void AddAppBtn_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog
         {
@@ -234,10 +296,7 @@ public partial class MainWindow
         {
             if (dialog.ShowDialog(this) == true)
             {
-                foreach (var file in dialog.FileNames)
-                {
-                    PinApp(file);
-                }
+                await PinAppsAsync(dialog.FileNames);
             }
         }
         finally
@@ -286,7 +345,6 @@ public partial class MainWindow
             _isDraggingApp = false;
             _isDraggingOver = false;
             _collapseTimer.Stop();
-            SavePinnedApps();
             if (!IslandBorder.IsMouseOver && !IsInteracting())
             {
                 _collapseTimer.Start();
@@ -306,6 +364,18 @@ public partial class MainWindow
         _draggingAppPath = null;
         if (sender is not FrameworkElement { Tag: string path }) return;
 
+        LaunchApp(path);
+    }
+
+    private void AppItem_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Space) || sender is not FrameworkElement { Tag: string path }) return;
+        e.Handled = true;
+        LaunchApp(path);
+    }
+
+    private void LaunchApp(string path)
+    {
         try
         {
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
@@ -322,57 +392,43 @@ public partial class MainWindow
         if (!e.Data.GetDataPresent(AppDragFormat)) return;
         e.Effects = DragDropEffects.Move;
         e.Handled = true;
-
-        if (e.Data.GetData(AppDragFormat) is not string sourcePath) return;
-        if (sender is not FrameworkElement { Tag: string targetPath }) return;
-        if (string.Equals(sourcePath, targetPath, StringComparison.OrdinalIgnoreCase)) return;
-
-        int oldIndex = -1;
-        int newIndex = -1;
-        for (int i = 0; i < _pinnedApps.Count; i++)
-        {
-            if (string.Equals(_pinnedApps[i].ExecutablePath, sourcePath, StringComparison.OrdinalIgnoreCase))
-                oldIndex = i;
-            else if (string.Equals(_pinnedApps[i].ExecutablePath, targetPath, StringComparison.OrdinalIgnoreCase))
-                newIndex = i;
-        }
-
-        if (oldIndex >= 0 && newIndex >= 0 && oldIndex != newIndex)
-        {
-            _pinnedApps.Move(oldIndex, newIndex);
-        }
     }
 
     private void AppItem_Drop(object sender, DragEventArgs e)
     {
-        if (e.Data.GetDataPresent(AppDragFormat))
+        if (!e.Data.GetDataPresent(AppDragFormat) ||
+            e.Data.GetData(AppDragFormat) is not string sourcePath ||
+            sender is not FrameworkElement { Tag: string targetPath })
         {
-            e.Handled = true;
+            return;
         }
+
+        e.Handled = true;
+        if (string.Equals(sourcePath, targetPath, StringComparison.OrdinalIgnoreCase)) return;
+
+        int oldIndex = IndexOfPinnedApp(sourcePath);
+        int newIndex = IndexOfPinnedApp(targetPath);
+        if (oldIndex < 0 || newIndex < 0 || oldIndex == newIndex) return;
+
+        _pinnedApps.Move(oldIndex, newIndex);
+        SavePinnedApps();
+        UpdateAppsHeader();
     }
 
-    private void AppItem_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    private int IndexOfPinnedApp(string path)
     {
-        e.Handled = true;
-        if (sender is FrameworkElement { Tag: string path })
+        for (int i = 0; i < _pinnedApps.Count; i++)
         {
-            var result = MessageBox.Show(
-                this,
-                $"Unpin {Path.GetFileNameWithoutExtension(path)}?",
-                "Unpin app",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
-            if (result == MessageBoxResult.Yes) UnpinApp(path);
+            if (string.Equals(_pinnedApps[i].ExecutablePath, path, StringComparison.OrdinalIgnoreCase))
+                return i;
         }
+        return -1;
     }
 
-    private void RemoveAppItem_Click(object sender, RoutedEventArgs e)
+    private void UnpinAppContextMenu_Click(object sender, RoutedEventArgs e)
     {
-        e.Handled = true;
         if (sender is FrameworkElement { Tag: string path })
-        {
             UnpinApp(path);
-        }
     }
 
     private void UnpinApp(string path)
@@ -389,22 +445,108 @@ public partial class MainWindow
     private void ClearAppsBtn_Click(object sender, RoutedEventArgs e)
     {
         if (_pinnedApps.Count == 0) return;
-        var result = MessageBox.Show(
-            this,
-            "Remove all pinned apps?",
-            "Clear pinned apps",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
-        if (result != MessageBoxResult.Yes) return;
+        _isConfirmingClearApps = true;
+        AppsClearConfirmationText.Text = $"Remove all {_pinnedApps.Count} pinned apps?";
+        UpdateAppsStorageState();
+    }
 
+    private void CancelClearAppsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _isConfirmingClearApps = false;
+        UpdateAppsStorageState();
+    }
+
+    private void ConfirmClearAppsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _isConfirmingClearApps = false;
         _pinnedApps.Clear();
-        SavePinnedApps();
         UpdateAppsHeader();
+        SavePinnedApps();
     }
 
     private void UpdateAppsHeader()
     {
-        AppsEmptyHint.Visibility = _pinnedApps.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        bool noApps = _pinnedApps.Count == 0;
+        AppsEmptyHint.Visibility = noApps ? Visibility.Visible : Visibility.Collapsed;
+        if (!noApps) return;
+
+        if (_appsLoadError is not null)
+        {
+            AppsEmptyHint.Text = "Saved apps couldn't be loaded. Use Retry below.";
+            AppsEmptyHint.Foreground = new SolidColorBrush(Color.FromRgb(216, 166, 93));
+        }
+        else if (_appsSaveError is not null)
+        {
+            AppsEmptyHint.Text = "Your app changes aren't saved. Use Retry below to save them.";
+            AppsEmptyHint.Foreground = new SolidColorBrush(Color.FromRgb(216, 166, 93));
+        }
+        else
+        {
+            AppsEmptyHint.Text = "Pin apps with + Pin or drop .exe / .lnk shortcuts here";
+            AppsEmptyHint.Foreground = new SolidColorBrush(Color.FromRgb(110, 110, 110));
+        }
+    }
+
+    private void UpdateAppsStorageState()
+    {
+        bool loadFailed = _appsLoadError is not null;
+        bool busy = _appsIsLoading || _appsIsAdding;
+        bool canChangeApps = !loadFailed && !busy && !_isConfirmingClearApps;
+        AppsItemsControl.IsEnabled = canChangeApps;
+        AppsPanel.AllowDrop = canChangeApps;
+        AddAppBtn.IsEnabled = canChangeApps;
+        ClearAppsBtn.IsEnabled = canChangeApps;
+        AppsRetryBtn.Visibility = loadFailed || _appsSaveError is not null ? Visibility.Visible : Visibility.Collapsed;
+        AppsRetryBtn.IsEnabled = !busy;
+        AppsClearConfirmation.Visibility = _isConfirmingClearApps ? Visibility.Visible : Visibility.Collapsed;
+        AppsActionButtons.Visibility = _isConfirmingClearApps ? Visibility.Collapsed : Visibility.Visible;
+        AppsStatusText.Foreground = loadFailed || _appsSaveError is not null
+            ? new SolidColorBrush(Color.FromRgb(216, 166, 93))
+            : new SolidColorBrush(Color.FromRgb(119, 119, 119));
+
+        if (_appsIsLoading)
+        {
+            AppsStatusText.Text = "Loading pinned apps…";
+            AppsStatusText.ToolTip = null;
+        }
+        else if (loadFailed)
+        {
+            AppsStatusText.Text = "Saved apps couldn't be loaded";
+            AppsStatusText.ToolTip = $"{_appsLoadError}\nYour saved list is protected. Retry after fixing access.";
+            AppsRetryBtn.ToolTip = "Retry loading saved apps";
+        }
+        else if (_appsSaveError is not null)
+        {
+            AppsStatusText.Text = "Changes aren't saved";
+            AppsStatusText.ToolTip = $"{_appsSaveError}\nYour changes remain visible in this session. Retry to save them.";
+            AppsRetryBtn.ToolTip = "Retry saving pinned apps";
+        }
+        else if (_appsIsAdding)
+        {
+            AppsStatusText.Text = "Adding apps…";
+            AppsStatusText.ToolTip = null;
+        }
+        else
+        {
+            AppsStatusText.Text = "Click to launch · Right-click for options";
+            AppsStatusText.ToolTip = "Click or press Enter to launch. Right-click for app options.";
+            AppsRetryBtn.ToolTip = null;
+        }
+    }
+
+    private async void AppsRetryBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_appsLoadError is not null)
+        {
+            await LoadPinnedAppsAsync();
+            return;
+        }
+
+        if (_appsSaveError is not null)
+        {
+            SavePinnedApps();
+            UpdateAppsHeader();
+        }
     }
 
     private static bool IsAppShortcutFile(string path)
@@ -423,7 +565,7 @@ public partial class MainWindow
         }
     }
 
-    private void AppsPanel_Drop(object sender, DragEventArgs e)
+    private async void AppsPanel_Drop(object sender, DragEventArgs e)
     {
         _isDraggingOver = false;
         if (e.Data.GetDataPresent(AppDragFormat))
@@ -435,11 +577,7 @@ public partial class MainWindow
         if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         if (e.Data.GetData(DataFormats.FileDrop) is not string[] paths) return;
 
-        foreach (var path in paths)
-        {
-            if (IsAppShortcutFile(path) && File.Exists(path))
-                PinApp(path);
-        }
         e.Handled = true;
+        await PinAppsAsync(paths);
     }
 }

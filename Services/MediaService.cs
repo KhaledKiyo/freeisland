@@ -21,12 +21,20 @@ public sealed record MediaInfo(
     DateTimeOffset LastUpdated,
     string? StatusMessage = null,
     string? AlbumArtIdentity = null,
-    double PlaybackRate = 1.0);
+    double PlaybackRate = 1.0,
+    string? SourceAppUserModelId = null,
+    bool CanPlayPause = false,
+    bool CanPrevious = false,
+    bool CanNext = false,
+    bool CanSeek = false);
 
 public sealed class MediaService : IMediaSessionService
 {
+    private static readonly int[] MetadataRetryDelaysMs = [100, 200, 350, 500];
+
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _currentSession;
+    private readonly object _observedSessionsLock = new();
     private readonly HashSet<GlobalSystemMediaTransportControlsSession> _observedSessions = [];
     private string _cachedTitle = "Nothing Playing";
     private string _cachedArtist = "Open a media player";
@@ -102,28 +110,34 @@ public sealed class MediaService : IMediaSessionService
 
     private void SyncObservedSessions()
     {
-        if (_manager is null) return;
+        var manager = _manager;
+        if (manager is null) return;
         try
         {
-            var active = _manager.GetSessions().ToHashSet();
-            if (_manager.GetCurrentSession() is { } current)
-                active.Add(current);
-
-            foreach (var session in active)
+            lock (_observedSessionsLock)
             {
-                if (_observedSessions.Add(session))
+                var active = manager.GetSessions()
+                    .Where(session => session is not null)
+                    .ToHashSet();
+                if (manager.GetCurrentSession() is { } current)
+                    active.Add(current);
+
+                foreach (var session in active)
                 {
-                    session.PlaybackInfoChanged += OnPlaybackInfoChanged;
-                    session.MediaPropertiesChanged += OnMediaPropertiesChanged;
+                    if (_observedSessions.Add(session))
+                    {
+                        session.PlaybackInfoChanged += OnPlaybackInfoChanged;
+                        session.MediaPropertiesChanged += OnMediaPropertiesChanged;
+                    }
                 }
-            }
 
-            foreach (var session in _observedSessions.ToArray())
-            {
-                if (active.Contains(session)) continue;
-                session.PlaybackInfoChanged -= OnPlaybackInfoChanged;
-                session.MediaPropertiesChanged -= OnMediaPropertiesChanged;
-                _observedSessions.Remove(session);
+                foreach (var session in _observedSessions.ToArray())
+                {
+                    if (active.Contains(session)) continue;
+                    session.PlaybackInfoChanged -= OnPlaybackInfoChanged;
+                    session.MediaPropertiesChanged -= OnMediaPropertiesChanged;
+                    _observedSessions.Remove(session);
+                }
             }
         }
         catch (Exception ex)
@@ -179,7 +193,9 @@ public sealed class MediaService : IMediaSessionService
         PlaybackInfoChangedEventArgs args)
     {
         AttachSession(GetPreferredSession());
-        _ = PublishCurrentStateAsync(refreshMediaProperties: !SameSession(sender, _currentSession));
+        // Metadata has its own event. Re-reading it for play/pause can return the previous
+        // track while a player is still publishing the new one.
+        _ = PublishCurrentStateAsync(refreshMediaProperties: false);
     }
 
     private GlobalSystemMediaTransportControlsSession? GetPreferredSession(
@@ -192,7 +208,7 @@ public sealed class MediaService : IMediaSessionService
         {
             var current = manager.GetCurrentSession();
             var candidates = new List<MediaSessionCandidate<GlobalSystemMediaTransportControlsSession>>();
-            foreach (var session in manager.GetSessions())
+            foreach (var session in manager.GetSessions().Where(session => session is not null))
             {
                 bool isPlaying = session.GetPlaybackInfo().PlaybackStatus ==
                                  GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
@@ -277,38 +293,47 @@ public sealed class MediaService : IMediaSessionService
             if (refreshMediaProperties)
             {
                 GlobalSystemMediaTransportControlsSessionMediaProperties? props = null;
-                for (int attempt = 0; attempt < 6; attempt++)
+                string title = string.Empty;
+                string artist = string.Empty;
+                const int metadataRetryCount = 4;
+                for (int attempt = 0; attempt <= metadataRetryCount; attempt++)
                 {
+                    if (attempt > 0)
+                        await Task.Delay(MetadataRetryDelaysMs[attempt - 1]);
+
                     props = await session.TryGetMediaPropertiesAsync();
                     if (!SameSession(session, _currentSession) ||
                         refreshVersion != Volatile.Read(ref _metadataRefreshVersion))
                         return;
 
-                    if (IsUsefulMetadata(props?.Title) || IsUsefulMetadata(props?.Artist))
-                        break;
-                    if (attempt < 5)
-                        await Task.Delay(150 * (1 << attempt));
-                }
+                    title = IsUsefulMetadata(props?.Title) ? props!.Title.Trim() : string.Empty;
+                    artist = IsUsefulMetadata(props?.Artist) ? props!.Artist.Trim() : string.Empty;
+                    if (string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(artist))
+                    {
+                        title = artist;
+                        artist = string.Empty;
+                    }
 
-                string title = IsUsefulMetadata(props?.Title) ? props!.Title.Trim() : string.Empty;
-                string artist = IsUsefulMetadata(props?.Artist) ? props!.Artist.Trim() : string.Empty;
-                if (string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(artist))
-                {
-                    title = artist;
-                    artist = string.Empty;
+                    bool hasMetadata = !string.IsNullOrWhiteSpace(title) || !string.IsNullOrWhiteSpace(artist);
+                    bool metadataStillMatchesPreviousTrack =
+                        string.Equals(title, _cachedTitle, StringComparison.Ordinal) &&
+                        string.Equals(artist, _cachedArtist, StringComparison.Ordinal);
+                    if (hasMetadata && (!metadataStillMatchesPreviousTrack || attempt == metadataRetryCount))
+                        break;
                 }
 
                 if (!string.IsNullOrWhiteSpace(title))
                 {
                     bool trackChanged = !string.Equals(_cachedTitle, title, StringComparison.Ordinal) ||
                                         !string.Equals(_cachedArtist, artist, StringComparison.Ordinal);
-                    _cachedTitle = title;
-                    _cachedArtist = artist;
                     var (albumArt, albumArtIdentity) = await LoadAlbumArtAsync(props?.Thumbnail);
                     if (!SameSession(session, _currentSession) ||
                         refreshVersion != Volatile.Read(ref _metadataRefreshVersion))
                         return;
 
+                    // Commit metadata and artwork together only after this refresh is still current.
+                    _cachedTitle = title;
+                    _cachedArtist = artist;
                     // Keep the last usable art during temporary metadata gaps; it is replaced
                     // when the player supplies the next track's thumbnail.
                     if (albumArt is not null && !string.Equals(_cachedAlbumArtIdentity, albumArtIdentity, StringComparison.Ordinal))
@@ -338,6 +363,12 @@ public sealed class MediaService : IMediaSessionService
 
             bool isPlaying = playback.PlaybackStatus ==
                              GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+            var controls = playback.Controls;
+            bool canPlayPause = controls is not null &&
+                                (controls.IsPlayPauseToggleEnabled ||
+                                 (isPlaying ? controls.IsPauseEnabled : controls.IsPlayEnabled));
+            bool canPrevious = controls?.IsPreviousEnabled == true;
+            bool canNext = controls?.IsNextEnabled == true;
 
             var start = timeline?.StartTime ?? TimeSpan.Zero;
             var end = timeline?.EndTime ?? start;
@@ -362,7 +393,12 @@ public sealed class MediaService : IMediaSessionService
                 updated,
                 metadataStatus,
                 AlbumArtIdentity: _cachedAlbumArtIdentity,
-                PlaybackRate: playback.PlaybackRate ?? 1.0));
+                PlaybackRate: playback.PlaybackRate ?? 1.0,
+                SourceAppUserModelId: session.SourceAppUserModelId,
+                CanPlayPause: canPlayPause,
+                CanPrevious: canPrevious,
+                CanNext: canNext,
+                CanSeek: controls?.IsPlaybackPositionEnabled == true && duration > TimeSpan.Zero));
         }
         catch (Exception ex)
         {
@@ -384,7 +420,8 @@ public sealed class MediaService : IMediaSessionService
                 TimeSpan.Zero,
                 DateTimeOffset.UtcNow,
                 $"The player is temporarily unavailable: {ex.Message}",
-                AlbumArtIdentity: _cachedAlbumArtIdentity));
+                AlbumArtIdentity: _cachedAlbumArtIdentity,
+                SourceAppUserModelId: session.SourceAppUserModelId));
         }
     }
 
@@ -423,6 +460,8 @@ public sealed class MediaService : IMediaSessionService
         {
             var playback = session.GetPlaybackInfo();
             var timeline = session.GetTimelineProperties();
+            var controls = playback.Controls;
+            bool isPlaying = playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
             var start = timeline.StartTime;
             var end = timeline.EndTime;
             var duration = end > start ? end - start : TimeSpan.Zero;
@@ -434,7 +473,7 @@ public sealed class MediaService : IMediaSessionService
             MediaChanged?.Invoke(new MediaInfo(
                 _cachedTitle,
                 _cachedArtist,
-                playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing,
+                isPlaying,
                 true,
                 _cachedAlbumArt,
                 _cachedDominantColor,
@@ -443,7 +482,14 @@ public sealed class MediaService : IMediaSessionService
                 timeline.LastUpdatedTime,
                 statusMessage,
                 _cachedAlbumArtIdentity,
-                playback.PlaybackRate ?? 1.0));
+                playback.PlaybackRate ?? 1.0,
+                session.SourceAppUserModelId,
+                controls is not null &&
+                    (controls.IsPlayPauseToggleEnabled ||
+                     (isPlaying ? controls.IsPauseEnabled : controls.IsPlayEnabled)),
+                controls?.IsPreviousEnabled == true,
+                controls?.IsNextEnabled == true,
+                controls?.IsPlaybackPositionEnabled == true && duration > TimeSpan.Zero));
         }
         catch (Exception ex)
         {
@@ -551,32 +597,34 @@ public sealed class MediaService : IMediaSessionService
 
     public async Task TogglePlayPauseAsync()
     {
-        if (_currentSession is not null)
-        {
-            await _currentSession.TryTogglePlayPauseAsync();
-        }
+        var session = _currentSession ??
+                      throw new InvalidOperationException("No active media session is available.");
+        if (!await session.TryTogglePlayPauseAsync())
+            throw new InvalidOperationException("The media session rejected the play/pause command.");
     }
 
     public async Task NextAsync()
     {
-        if (_currentSession is not null)
-        {
-            await _currentSession.TrySkipNextAsync();
-        }
+        var session = _currentSession ??
+                      throw new InvalidOperationException("No active media session is available.");
+        if (!await session.TrySkipNextAsync())
+            throw new InvalidOperationException("The media session rejected the next-track command.");
+        await PublishCurrentStateAsync(refreshMediaProperties: true);
     }
 
     public async Task PreviousAsync()
     {
-        if (_currentSession is not null)
-        {
-            await _currentSession.TrySkipPreviousAsync();
-        }
+        var session = _currentSession ??
+                      throw new InvalidOperationException("No active media session is available.");
+        if (!await session.TrySkipPreviousAsync())
+            throw new InvalidOperationException("The media session rejected the previous-track command.");
+        await PublishCurrentStateAsync(refreshMediaProperties: true);
     }
 
     public async Task SeekAsync(TimeSpan position)
     {
-        var session = _currentSession;
-        if (session is null) return;
+        var session = _currentSession ??
+                      throw new InvalidOperationException("No active media session is available.");
 
         var timeline = session.GetTimelineProperties();
         var start = timeline?.StartTime ?? TimeSpan.Zero;
@@ -584,7 +632,8 @@ public sealed class MediaService : IMediaSessionService
         var duration = end > start ? end - start : TimeSpan.Zero;
         if (position < TimeSpan.Zero) position = TimeSpan.Zero;
         if (duration > TimeSpan.Zero && position > duration) position = duration;
-        await session.TryChangePlaybackPositionAsync((start + position).Ticks);
+        if (!await session.TryChangePlaybackPositionAsync((start + position).Ticks))
+            throw new InvalidOperationException("The media session rejected the seek command.");
     }
 
     public void Dispose()
@@ -594,12 +643,15 @@ public sealed class MediaService : IMediaSessionService
             _manager.CurrentSessionChanged -= OnCurrentSessionChanged;
             _manager.SessionsChanged -= OnSessionsChanged;
         }
-        foreach (var session in _observedSessions)
+        lock (_observedSessionsLock)
         {
-            session.PlaybackInfoChanged -= OnPlaybackInfoChanged;
-            session.MediaPropertiesChanged -= OnMediaPropertiesChanged;
+            foreach (var session in _observedSessions)
+            {
+                session.PlaybackInfoChanged -= OnPlaybackInfoChanged;
+                session.MediaPropertiesChanged -= OnMediaPropertiesChanged;
+            }
+            _observedSessions.Clear();
         }
-        _observedSessions.Clear();
         AttachSession(null);
     }
 }

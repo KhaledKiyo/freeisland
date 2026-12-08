@@ -387,6 +387,6 @@ return failed == 0 ? 0 : 1;
 sealed class MemoryNotesStore : INotesStore
 {
     public string Text { get; private set; } = string.Empty;
-    public string Load() => Text;
+    public NotesLoadResult Load() => new(Text);
     public void Save(string text) => Text = text;
 }

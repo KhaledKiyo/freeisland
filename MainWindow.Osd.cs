@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Media;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
@@ -55,11 +56,30 @@ public partial class MainWindow
             BrightnessSlider.Value = percent;
             _updatingBrightnessFromOs = false;
             BrightnessPercentText.Text = $"{percent}%";
+            BrightnessStatusText.Text = string.Empty;
+            BrightnessStatusText.Visibility = Visibility.Collapsed;
 
             if (!_isExpanded)
             {
                 ShowCompactOsd($"Bri {percent}%", percent, OsdIconKind.Brightness);
             }
+        });
+    }
+
+    private void OnBrightnessOperationFailed(string message)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_brightnessService.TryGetBrightness(out int actualBrightness))
+            {
+                _currentBrightness = actualBrightness;
+                _updatingBrightnessFromOs = true;
+                BrightnessSlider.Value = actualBrightness;
+                _updatingBrightnessFromOs = false;
+                BrightnessPercentText.Text = $"{actualBrightness}%";
+            }
+            BrightnessStatusText.Text = message;
+            BrightnessStatusText.Visibility = Visibility.Visible;
         });
     }
 
@@ -139,23 +159,36 @@ public partial class MainWindow
     {
         if (_brightnessService.IsSupported)
         {
-            int b = _brightnessService.GetBrightness();
-            _currentBrightness = b;
-            _updatingBrightnessFromOs = true;
-            BrightnessSlider.Value = b;
-            _updatingBrightnessFromOs = false;
             BrightnessSlider.IsEnabled = true;
-            BrightnessSlider.ToolTip = null;
-            BrightnessPercentText.ToolTip = null;
             BrightnessSlider.Visibility = Visibility.Visible;
             BrightnessUnavailableText.Visibility = Visibility.Collapsed;
-            BrightnessPercentText.Text = $"{b}%";
+            if (_brightnessService.TryGetBrightness(out int b))
+            {
+                _currentBrightness = b;
+                _updatingBrightnessFromOs = true;
+                BrightnessSlider.Value = b;
+                _updatingBrightnessFromOs = false;
+                BrightnessSlider.ToolTip = "Display brightness, percent";
+                BrightnessPercentText.ToolTip = null;
+                BrightnessPercentText.Text = $"{b}%";
+                BrightnessStatusText.Text = string.Empty;
+                BrightnessStatusText.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                BrightnessPercentText.Text = "—";
+                BrightnessSlider.ToolTip = "Brightness could not be read right now.";
+                BrightnessStatusText.Text = "Brightness unavailable right now. Try again shortly.";
+                BrightnessStatusText.Visibility = Visibility.Visible;
+            }
         }
         else
         {
             BrightnessSlider.Visibility = Visibility.Collapsed;
             BrightnessUnavailableText.Visibility = Visibility.Visible;
             BrightnessPercentText.Text = "N/A";
+            BrightnessStatusText.Text = _brightnessService.UnsupportedReason;
+            BrightnessStatusText.Visibility = Visibility.Visible;
             BrightnessUnavailableText.ToolTip = _brightnessService.UnsupportedReason;
             BrightnessPercentText.ToolTip = _brightnessService.UnsupportedReason;
         }
@@ -292,20 +325,27 @@ public partial class MainWindow
         int val = (int)Math.Round(e.NewValue);
         _currentBrightness = val;
         BrightnessPercentText.Text = $"{val}%";
+        BrightnessStatusText.Text = string.Empty;
+        BrightnessStatusText.Visibility = Visibility.Collapsed;
         _brightnessService.SetBrightness(val);
         UpdateCompactBadge();
     }
 
     private void SnipBtn_Click(object sender, RoutedEventArgs e)
     {
-        SetExpanded(false);
         try
         {
-            Process.Start(new ProcessStartInfo("ms-screenclip:") { UseShellExecute = true });
+            var process = Process.Start(new ProcessStartInfo("ms-screenclip:") { UseShellExecute = true });
+            if (process is null) throw new InvalidOperationException("Windows did not open Snipping Tool.");
+            SystemActionStatusText.Text = string.Empty;
+            SystemActionStatusText.Visibility = Visibility.Collapsed;
+            SetExpanded(false);
         }
-        catch
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or FileNotFoundException)
         {
-            // Ignore if Snipping Tool protocol unavailable
+            AppLog.Write("Could not open Snipping Tool", ex);
+            SystemActionStatusText.Text = "Snipping Tool could not be opened.";
+            SystemActionStatusText.Visibility = Visibility.Visible;
         }
     }
 
@@ -317,8 +357,11 @@ public partial class MainWindow
             _focusRemaining = TimeSpan.Zero;
             _focusRunning = false;
             _focusTimer.Stop();
-            SystemSounds.Asterisk.Play();
+            _timerCompletionVisible = true;
+            PlayTimerCompletionSound();
             UpdateTimerUi();
+            _focusCompletionDisplayTimer.Stop();
+            _focusCompletionDisplayTimer.Start();
             if (!_isExpanded)
             {
                 ShowCompactOsd("Done!", 100, OsdIconKind.Timer);
@@ -337,8 +380,10 @@ public partial class MainWindow
         TimerOptionsPopup.IsOpen = false;
         _focusTimer.Stop();
         _focusRunning = true;
-        _focusPresetMinutes = minutes;
+        _focusPresetDuration = TimeSpan.FromMinutes(minutes);
         _focusRemaining = TimeSpan.FromMinutes(minutes);
+        _timerCompletionVisible = false;
+        _focusCompletionDisplayTimer.Stop();
         _focusDeadlineUtc = DateTimeOffset.UtcNow + _focusRemaining;
         _focusTimer.Start();
         UpdateTimerUi();
@@ -354,25 +399,25 @@ public partial class MainWindow
         TimerOptionsPopup.IsOpen = false;
         CustomTimerErrorText.Visibility = Visibility.Collapsed;
         CustomTimerPopup.IsOpen = true;
-        CustomTimerMinutesBox.SelectAll();
-        CustomTimerMinutesBox.Focus();
+        SystemPanel.SetTimerDuration(_focusPresetDuration);
     }
 
     private void CustomTimerStartBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (!int.TryParse(CustomTimerMinutesBox.Text, out int minutes) || minutes is < 1 or > 240)
+        TimeSpan duration = SystemPanel.SelectedTimerDuration;
+        if (duration <= TimeSpan.Zero || duration > TimeSpan.FromHours(4))
         {
-            CustomTimerErrorText.Text = "Enter a whole number from 1 to 240.";
+            CustomTimerErrorText.Text = "Choose a duration from 1 second to 4 hours.";
             CustomTimerErrorText.Visibility = Visibility.Visible;
-            CustomTimerMinutesBox.Focus();
-            CustomTimerMinutesBox.SelectAll();
             return;
         }
 
         _focusTimer.Stop();
-        _focusPresetMinutes = minutes;
-        _focusRemaining = TimeSpan.FromMinutes(minutes);
+        _focusPresetDuration = duration;
+        _focusRemaining = duration;
         _focusRunning = true;
+        _timerCompletionVisible = false;
+        _focusCompletionDisplayTimer.Stop();
         _focusDeadlineUtc = DateTimeOffset.UtcNow + _focusRemaining;
         _focusTimer.Start();
         UpdateTimerUi();
@@ -392,7 +437,9 @@ public partial class MainWindow
         else
         {
             if (_focusRemaining == TimeSpan.Zero)
-                _focusRemaining = TimeSpan.FromMinutes(_focusPresetMinutes);
+                _focusRemaining = _focusPresetDuration;
+            _timerCompletionVisible = false;
+            _focusCompletionDisplayTimer.Stop();
             _focusDeadlineUtc = DateTimeOffset.UtcNow + _focusRemaining;
             _focusRunning = true;
             _focusTimer.Start();
@@ -404,10 +451,31 @@ public partial class MainWindow
     private void UpdateTimerUi()
     {
         string formatted = $"{(int)_focusRemaining.TotalMinutes:D2}:{_focusRemaining.Seconds:D2}";
-        TimerStartPauseBtn.Content = _focusRunning ? $"Pause {formatted}" : formatted;
+        TimerStartPauseBtn.Content = _timerCompletionVisible ? "Done" : _focusRunning ? $"Pause {formatted}" : formatted;
         ExpandedTimerHint.Text = _focusRunning ? formatted : string.Empty;
+        SystemPanel.SetTimerCompleted(_timerCompletionVisible);
         UpdateCompactBadge();
         UpdateMiniNotchIndicator();
+    }
+
+    private void PlayTimerCompletionSound()
+    {
+        try
+        {
+            if (_timerCompletionPlayer is null)
+            {
+                var resource = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/TimerComplete.wav"));
+                if (resource is null) throw new FileNotFoundException("Timer sound resource was not found.");
+                _timerCompletionPlayer = new SoundPlayer(resource.Stream);
+                _timerCompletionPlayer.Load();
+            }
+            _timerCompletionPlayer.Play();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("Could not play the timer completion sound", ex);
+            SystemSounds.Asterisk.Play();
+        }
     }
 
     private void UpdateCompactBadge()

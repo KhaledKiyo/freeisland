@@ -5,6 +5,7 @@ using System.Windows.Media.Imaging;
 namespace FreeIsland.Services;
 
 public sealed record ShelfStoredItem(string FullPath, bool IsManagedTemp = false);
+public sealed record ShelfLoadResult(List<ShelfStoredItem> Items, bool Succeeded);
 
 public static class ShelfStorageService
 {
@@ -19,6 +20,9 @@ public static class ShelfStorageService
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     public static List<ShelfStoredItem> Load(string? baseDir = null)
+        => LoadWithStatus(baseDir).Items;
+
+    public static ShelfLoadResult LoadWithStatus(string? baseDir = null)
     {
         var path = baseDir is null ? ShelfPath : Path.Combine(baseDir, "shelf.json");
         try
@@ -27,22 +31,22 @@ public static class ShelfStorageService
             var loaded = JsonSerializer.Deserialize<List<ShelfStoredItem>>(json)
                 ?? throw new JsonException("Shelf storage did not contain a list.");
             lock (LoadStateLock) FailedLoads.Remove(Path.GetFullPath(path));
-            return loaded;
+            return new ShelfLoadResult(loaded, Succeeded: true);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             lock (LoadStateLock) FailedLoads.Remove(Path.GetFullPath(path));
-            return [];
+            return new ShelfLoadResult([], Succeeded: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             lock (LoadStateLock) FailedLoads.Add(Path.GetFullPath(path));
             AppLog.Write($"Could not load Shelf storage from {path}; writes are disabled to protect existing data", ex);
-            return [];
+            return new ShelfLoadResult([], Succeeded: false);
         }
     }
 
-    public static void Save(IEnumerable<ShelfStoredItem> items, string? baseDir = null)
+    public static bool Save(IEnumerable<ShelfStoredItem> items, string? baseDir = null)
     {
         var dir = baseDir ?? ShelfDir;
         var path = Path.Combine(dir, "shelf.json");
@@ -55,10 +59,12 @@ public static class ShelfStorageService
             }
             var json = JsonSerializer.Serialize(items.ToList(), JsonOptions);
             AtomicFileStorage.WriteAllText(path, json, keepBackup: true);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             AppLog.Write($"Could not save Shelf storage to {path}", ex);
+            return false;
         }
     }
 

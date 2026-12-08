@@ -80,20 +80,20 @@ public sealed class ApplicationServices : IApplicationServices
 
 public sealed class LocalClipHistoryStore : IClipHistoryStore
 {
-    public List<ClipItem> Load() => ClipStorageService.Load();
+    public ClipHistoryLoadResult Load() => ClipStorageService.LoadWithStatus();
     public Task SaveAsync(IEnumerable<ClipItem> clips) => ClipStorageService.SaveAsync(clips);
 }
 
 public sealed class LocalNotesStore : INotesStore
 {
-    public string Load() => NotesService.Load();
+    public NotesLoadResult Load() => NotesService.LoadWithStatus();
     public void Save(string text) => NotesService.Save(text);
 }
 
 public sealed class LocalShelfStore : IShelfStore
 {
-    public List<ShelfStoredItem> Load() => ShelfStorageService.Load();
-    public void Save(IEnumerable<ShelfStoredItem> items) => ShelfStorageService.Save(items);
+    public ShelfLoadResult Load() => ShelfStorageService.LoadWithStatus();
+    public bool Save(IEnumerable<ShelfStoredItem> items) => ShelfStorageService.Save(items);
     public string? SaveClipboardImage(BitmapSource image) => ShelfStorageService.SaveClipboardImage(image);
     public void CleanupManagedFile(string path) => ShelfStorageService.CleanupManagedFile(path);
     public string FormatBytes(long bytes) => ShelfStorageService.FormatBytes(bytes);
@@ -101,6 +101,6 @@ public sealed class LocalShelfStore : IShelfStore
 
 public sealed class LocalPinnedAppsStore : IPinnedAppsStore
 {
-    public List<PinnedAppItem> Load() => AppShortcutService.Load();
-    public void Save(IEnumerable<PinnedAppItem> apps) => AppShortcutService.Save(apps);
+    public PinnedAppsLoadResult Load() => AppShortcutService.LoadWithStatus();
+    public PinnedAppsSaveResult Save(IEnumerable<PinnedAppItem> apps) => AppShortcutService.Save(apps);
 }

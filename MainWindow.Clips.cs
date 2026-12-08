@@ -11,6 +11,11 @@ namespace FreeIsland;
 public partial class MainWindow
 {
     private ICollectionView? _clipsView;
+    private string? _clipStorageStatus;
+    private string? _clipStorageStatusTooltip;
+    private string? _clipActionStatus;
+    private int _clipStatusVersion;
+    private int _clipSaveVersion;
 
     private TextBox ClipsSearchBox => ClipsPanel.SearchBox;
     private TextBlock ClipsSearchPlaceholder => ClipsPanel.SearchPlaceholder;
@@ -20,7 +25,8 @@ public partial class MainWindow
 
     private void LoadSavedClips()
     {
-        var saved = _services.Clips.Load();
+        ClipHistoryLoadResult loadResult = _services.Clips.Load();
+        var saved = loadResult.Items;
         bool migratedLegacyClips = false;
         var loaded = new List<ClipItem>(saved.Count);
         foreach (var clip in saved)
@@ -41,10 +47,11 @@ public partial class MainWindow
         _clipsView = CollectionViewSource.GetDefaultView(_clipHistory);
         _clipsView.Filter = FilterClipItem;
 
-        SortAndTrimClips();
         if (migratedLegacyClips) SaveClipHistory();
         ExpireOldClips();
         UpdateClipsHeader();
+        if (!loadResult.Succeeded)
+            SetClipStorageStatus("Clipboard history couldn't be loaded", loadResult.ErrorMessage);
     }
 
     private bool FilterClipItem(object obj)
@@ -69,44 +76,85 @@ public partial class MainWindow
         });
     }
 
-    private bool SaveClipHistory()
+    private void SaveClipHistory()
     {
         ClipItem[] snapshot = _clipHistory.ToArray();
-        _pendingClipSave = SaveClipSnapshotAsync(snapshot);
-        return true;
+        int version = ++_clipSaveVersion;
+        _pendingClipSave = SaveClipSnapshotAsync(snapshot, version);
     }
 
-    private async Task SaveClipSnapshotAsync(ClipItem[] snapshot)
+    private async Task SaveClipSnapshotAsync(ClipItem[] snapshot, int version)
     {
         try
         {
             await _services.Clips.SaveAsync(snapshot);
-            if (ClipsStatusText.Text == "Clipboard history couldn't be saved")
+            if (version == _clipSaveVersion)
             {
-                ClipsStatusText.Text = "Click any clip to copy";
-                ClipsStatusText.ToolTip = null;
+                _clipStorageStatus = null;
+                _clipStorageStatusTooltip = null;
+                RenderClipStatus();
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ClipsStatusText.Text = "Clipboard history couldn't be saved";
-            ClipsStatusText.ToolTip = ex.Message;
+            SetClipStorageStatus("Clipboard history couldn't be saved", ex.Message, version);
         }
         catch (Exception ex)
         {
             AppLog.Write("Unexpected clipboard history save failure", ex);
-            ClipsStatusText.Text = "Clipboard history couldn't be saved";
-            ClipsStatusText.ToolTip = ex.Message;
+            SetClipStorageStatus("Clipboard history couldn't be saved", ex.Message, version);
         }
+    }
+
+    private void SetClipStorageStatus(string message, string? tooltip, int? version = null)
+    {
+        if (version is not null && version != _clipSaveVersion) return;
+        _clipStorageStatus = message;
+        _clipStorageStatusTooltip = tooltip;
+        RenderClipStatus();
+    }
+
+    private void RenderClipStatus()
+    {
+        if (_clipStorageStatus is not null)
+        {
+            ClipsStatusText.Text = _clipStorageStatus;
+            ClipsStatusText.ToolTip = _clipStorageStatusTooltip;
+            ClipsStatusText.Foreground = new System.Windows.Media.SolidColorBrush(
+                System.Windows.Media.Color.FromRgb(224, 108, 117));
+            return;
+        }
+
+        if (_clipActionStatus is not null)
+        {
+            ClipsStatusText.Text = _clipActionStatus;
+            ClipsStatusText.ToolTip = null;
+            ClipsStatusText.Foreground = new System.Windows.Media.SolidColorBrush(
+                System.Windows.Media.Color.FromRgb(210, 210, 210));
+            return;
+        }
+
+        bool captureEnabled = _settings.CaptureClipboardHistory;
+        ClipsStatusText.Text = captureEnabled ? "Capture on" : "Capture off";
+        ClipsStatusText.Foreground = new System.Windows.Media.SolidColorBrush(
+            System.Windows.Media.Color.FromRgb(102, 102, 102));
+        ClipsStatusText.ToolTip = captureEnabled
+            ? "Clipboard text is being saved locally. Clips keeps up to 15 unpinned items; pinned clips are outside that limit but can still expire under the selected retention setting."
+            : "Clipboard capture is off. Existing clips remain saved. Clips keeps up to 15 unpinned items; pinned clips are outside that limit but can still expire under the selected retention setting.";
     }
 
     private async Task CopyClipTextAsync(string text)
     {
         _clipboardService.CopyText(text);
-        ClipsStatusText.Text = "Copied to clipboard";
+        int version = ++_clipStatusVersion;
+        _clipActionStatus = "Copied to clipboard";
+        RenderClipStatus();
         await Task.Delay(1200);
-        if (ClipsStatusText.Text == "Copied to clipboard")
-            ClipsStatusText.Text = "Click any clip to copy";
+        if (version == _clipStatusVersion)
+        {
+            _clipActionStatus = null;
+            RenderClipStatus();
+        }
     }
 
     private async void ClipItem_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -206,11 +254,6 @@ public partial class MainWindow
         _isDialogOpen = false;
     }
 
-    private void SortAndTrimClips()
-    {
-        _clipsViewModel.Load(_clipHistory);
-    }
-
     private void UpdateClipsHeader()
     {
         bool hasAny = _clipsViewModel.HasItems;
@@ -222,5 +265,6 @@ public partial class MainWindow
                 : "Clipboard history is off. Enable it in Settings to collect new copies.";
         ClipsEmptyHint.Visibility = hasVisible ? Visibility.Collapsed : Visibility.Visible;
         TabClipsBtn.Content = hasAny ? $"Clips ({_clipHistory.Count})" : "Clips";
+        RenderClipStatus();
     }
 }

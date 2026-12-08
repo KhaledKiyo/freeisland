@@ -12,6 +12,9 @@ namespace FreeIsland;
 public partial class MainWindow
 {
     private bool _loadingNotes;
+    private double _notesFontSize = 11.5;
+    private int _notesEditVersion;
+    private int _notesCopyFeedbackVersion;
     private TextBox NotesTextBox => NotesPanel.Editor;
     private FlowDocumentScrollViewer NotesPreviewViewer => NotesPanel.Preview;
     private FrameworkElement NotesFormatBar => NotesPanel.FormatBar;
@@ -19,6 +22,9 @@ public partial class MainWindow
     private Button NotesEditModeBtn => NotesPanel.EditModeButton;
     private Button NotesPreviewModeBtn => NotesPanel.PreviewModeButton;
     private Button CopyNotesBtn => NotesPanel.CopyButton;
+    private Button NotesZoomInBtn => NotesPanel.ZoomInButton;
+    private Button NotesZoomOutBtn => NotesPanel.ZoomOutButton;
+    private TextBlock NotesZoomLevelText => NotesPanel.ZoomLevelText;
     private bool _notesPreviewMode
     {
         get => _notesViewModel.IsPreviewMode;
@@ -33,6 +39,8 @@ public partial class MainWindow
         _notesViewModel.Load();
         NotesTextBox.Text = _notesViewModel.Text;
         _loadingNotes = false;
+        NotesPanel.SetEditingAvailable(_notesViewModel.LoadError is null);
+        SetNotesFontSize(_notesFontSize);
         UpdateNotesStats();
     }
 
@@ -75,6 +83,7 @@ public partial class MainWindow
         if (_loadingNotes || !IsLoaded) return;
         _notesViewModel.Text = NotesTextBox.Text;
         _notesViewModel.MarkDirty();
+        _notesEditVersion++;
         _notesSaveTimer.Stop();
         _notesSaveTimer.Start();
         UpdateNotesStats(saved: false);
@@ -106,6 +115,7 @@ public partial class MainWindow
     {
         _notesSaveTimer.Stop();
         if (!_notesSavePending || _notesSaveInProgress) return;
+        int editVersionAtStart = _notesEditVersion;
 
         try
         {
@@ -125,7 +135,9 @@ public partial class MainWindow
         }
         finally
         {
-            if (_notesSavePending && NotesTextBox.IsKeyboardFocusWithin)
+            bool editedDuringSave = _notesEditVersion != editVersionAtStart;
+            if (_notesSavePending && NotesTextBox.IsKeyboardFocusWithin &&
+                (_notesViewModel.SaveError is null || editedDuringSave))
                 _notesSaveTimer.Start();
             if (_closeAfterNotesSave)
             {
@@ -204,6 +216,21 @@ public partial class MainWindow
     private void NotesEditModeBtn_Click(object sender, RoutedEventArgs e) => SetNotesMode(preview: false);
     private void NotesPreviewModeBtn_Click(object sender, RoutedEventArgs e) => SetNotesMode(preview: true);
 
+    private void NotesZoomInBtn_Click(object sender, RoutedEventArgs e) => SetNotesFontSize(_notesFontSize + 1);
+    private void NotesZoomOutBtn_Click(object sender, RoutedEventArgs e) => SetNotesFontSize(_notesFontSize - 1);
+
+    private void SetNotesFontSize(double fontSize)
+    {
+        const double minFontSize = 9.5;
+        const double maxFontSize = 20.5;
+        _notesFontSize = Math.Clamp(fontSize, minFontSize, maxFontSize);
+        NotesTextBox.FontSize = _notesFontSize;
+        NotesZoomLevelText.Text = $"{Math.Round(_notesFontSize / 11.5 * 100)}%";
+        NotesZoomOutBtn.IsEnabled = _notesFontSize > minFontSize;
+        NotesZoomInBtn.IsEnabled = _notesFontSize < maxFontSize;
+        if (_notesPreviewMode) RefreshMarkdownPreview();
+    }
+
     private void SetNotesMode(bool preview)
     {
         _notesPreviewMode = preview;
@@ -232,7 +259,10 @@ public partial class MainWindow
 
     private void RefreshMarkdownPreview()
     {
-        NotesPreviewViewer.Document = MarkdownRenderer.Render(_notesViewModel.Text, OnPreviewChecklistToggled);
+        NotesPreviewViewer.Document = MarkdownRenderer.Render(
+            _notesViewModel.Text,
+            OnPreviewChecklistToggled,
+            _notesFontSize);
     }
 
     private void OnPreviewChecklistToggled(int lineIndex)
@@ -272,10 +302,16 @@ public partial class MainWindow
         var text = NotesTextBox.Text;
         if (string.IsNullOrEmpty(text)) return;
 
-        _clipboardService.CopyText(text);
-        CopyNotesBtn.Content = "Copied";
+        bool copied = _clipboardService.CopyText(text);
+        int feedbackVersion = ++_notesCopyFeedbackVersion;
+        CopyNotesBtn.Content = copied ? "Copied" : "Copy failed";
+        CopyNotesBtn.ToolTip = copied ? null : "Couldn't access the clipboard. Try again.";
         await Task.Delay(1200);
-        CopyNotesBtn.Content = "Copy";
+        if (feedbackVersion == _notesCopyFeedbackVersion)
+        {
+            CopyNotesBtn.Content = "Copy";
+            CopyNotesBtn.ToolTip = null;
+        }
     }
 
     private void ClearNotesBtn_Click(object sender, RoutedEventArgs e)
@@ -312,6 +348,12 @@ public partial class MainWindow
     private void UpdateNotesStats(bool saved = true)
     {
         _notesViewModel.Text = NotesTextBox.Text;
+        if (_notesViewModel.LoadError is { } loadError)
+        {
+            NotesStatsText.Text = "Notes unavailable · close and reopen to retry";
+            NotesStatsText.ToolTip = loadError;
+            return;
+        }
         var chars = _notesViewModel.CharacterCount;
         var lines = _notesViewModel.LineCount;
         string charLabel = chars == 1 ? "char" : "chars";

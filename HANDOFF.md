@@ -50,8 +50,9 @@ FreeIsland is a minimal `#202020` Dynamic Island / notch utility. A fixed-size t
 | `Views/NotesView.xaml` / `.xaml.cs` | Notes UI and input-event forwarding. |
 | `FreeIsland.Core/` | Platform-independent tab/presentation state, Clips and Notes models/rules, Markdown parsing, and media-session selection policy. |
 | `MainWindow.Media.cs` | SMTC controller UI, shared animated waveform for played/unplayed progress, click-and-drag seeking, and a width-adaptive 12-bar audio-reactive compact visualizer. |
-| `MainWindow.Shelf.cs` | Shelf: drag in/out, thumbnails and file details, reveal/open/copy/copy-path, `Ctrl+V` paste (files or image), remove-missing, clear, persistence. |
-| `MainWindow.Clips.cs` | Clipboard history list, search filter (`ICollectionView`), pin/unpin, one-click copy, **15-item cap** (`SortAndTrimClips`), *Clear* (keeps pinned) vs *Clear All*. |
+| `Views/ShelfView.xaml` / `.xaml.cs` | Shelf interface and interactions: drag in/out, thumbnails and file details, reveal/open/copy/copy-path, Paste button for files or images, remove-missing, clear, and save feedback. |
+| `MainWindow.Shelf.cs` | Window-level file-drop routing and the directory icon provider used by Shelf. |
+| `MainWindow.Clips.cs` | Clipboard history coordination: search filter (`ICollectionView`), pin/unpin, one-click copy, a 15-item limit for unpinned clips, *Clear* (keeps pinned), and confirmed *Clear All*. |
 | `MainWindow.Notes.cs` | Notes editor + Markdown preview toggle, `Ctrl+B/I/K`, toolbar buttons (wrap/prefix), smart Enter in lists, stats; temporarily clears `WS_EX_NOACTIVATE` while editing. |
 | `MainWindow.Apps.cs` | Pinned apps: `.exe`/`.lnk` pin via dialog or drop, icon extraction (incl. resolving `.lnk` targets through `IShellLinkW` COM interop), click-to-launch, drag-to-reorder, unpin. |
 | `MainWindow.Speed.cs` | Speed tab UI: run/stop, progress bar, result text. |

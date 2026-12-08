@@ -31,9 +31,9 @@ Hover the pill (or press the configured global shortcut, `Alt+I` by default) to 
 
 | Tab | What it does |
 | :-- | :-- |
-| **Media** | Controls whatever Windows reports as playing (Spotify, browsers, VLC, …): album art, play/pause/skip, a continuous animated wave progress bar you can click or drag to seek, and an optional album-colour theme. The compact pill keeps its 12-bar audio visualizer at every width, scaling it to fit. |
-| **Shelf** | A temporary file shelf. Drag files onto the pill (or paste with `Ctrl+V`), then drag them back out anywhere. Items are saved between sessions and show thumbnails and file details. Open, reveal in Explorer, copy, or copy the path from the item menu. Pasted clipboard images are saved as PNG files. |
-| **Clips** | Optional searchable clipboard history for text. Capture is off by default; enable it in Settings to collect new copies. Keeps up to 15 snippets, one click to copy again. Pinned clips stay at the top and are never evicted or cleared by *Clear*. |
+| **Media** | Controls whatever Windows reports as playing (Spotify, browsers, VLC, …): album art, play/pause/skip, a shared animated waveform progress bar you can click or drag to seek, and an optional album-colour theme. The compact pill keeps its 12-bar audio visualizer at every width, scaling it to fit. |
+| **Shelf** | A temporary file shelf. Drag files onto the pill or use its Paste button, then drag them back out anywhere. Items are saved between sessions and show thumbnails and file details. Open, reveal in Explorer, copy, or copy the path from the item menu. Pasted clipboard images are saved as PNG files. |
+| **Clips** | Optional searchable clipboard history for text. Capture is off by default; enable it in Settings to collect new copies. Keeps up to 15 unpinned snippets; pinned clips sit outside that limit and stay at the top. *Clear* keeps pinned clips, while the selected retention period can expire them. Click a clip to copy it again. |
 | **Notes** | An auto-saved scratchpad with Markdown editing and preview: headings, bold, italic, inline code, code blocks, quotes, bullet/numbered lists, and clickable checklists. Pressing Enter in a list continues it automatically. |
 | **Apps** | Pin `.exe` or `.lnk` shortcuts. Click to launch, drag to reorder, right-click to unpin. You can drag apps straight onto the tab. |
 | **System** | Volume and mute, system audio-output switching, screen brightness with availability details, battery and Wi-Fi/Ethernet status, Quick Snip, and a focus timer with 5 / 15 / 25 / 45-minute presets or a custom 1–240-minute duration. |
@@ -57,7 +57,7 @@ Hover the pill (or press the configured global shortcut, `Alt+I` by default) to 
 | Change volume | Scroll the mouse wheel over the compact pill |
 | Play / pause media | Middle-click the compact pill |
 | Open a shelf item | Double-click it |
-| Paste into the shelf | Focus the Shelf tab or its Paste button, then press `Ctrl+V` |
+| Paste into the shelf | Click the Shelf tab’s Paste button |
 | Notes formatting | Focus the Notes editor, then press `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+K` inline code |
 | Show / hide, re-centre, quit | Right-click the system-tray icon (double-click toggles visibility) |
 

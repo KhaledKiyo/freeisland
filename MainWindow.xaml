@@ -26,131 +26,7 @@
             <GradientStop Color="#FFFFFFFF" Offset="0.94"/>
             <GradientStop Color="#00FFFFFF" Offset="1"/>
         </LinearGradientBrush>
-        <Style x:Key="SystemAudioComboBoxItem" TargetType="ComboBoxItem">
-            <Setter Property="Foreground" Value="#DADADA"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Padding" Value="8,6"/>
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ComboBoxItem">
-                        <Border x:Name="ItemSurface"
-                                Background="{TemplateBinding Background}"
-                                CornerRadius="5"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter VerticalAlignment="Center"
-                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              RecognizesAccessKey="True"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="ItemSurface" Property="Background" Value="#353535"/>
-                                <Setter Property="Foreground" Value="#FFFFFF"/>
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="ItemSurface" Property="Background" Value="#3D3D3D"/>
-                                <Setter Property="Foreground" Value="#FFFFFF"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Foreground" Value="#777777"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style x:Key="SystemAudioOutputComboBox" TargetType="ComboBox">
-            <Setter Property="Foreground" Value="#E2E2E2"/>
-            <Setter Property="Background" Value="#242424"/>
-            <Setter Property="BorderBrush" Value="#454545"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="8,3"/>
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="ItemContainerStyle" Value="{StaticResource SystemAudioComboBoxItem}"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ComboBox">
-                        <Grid SnapsToDevicePixels="True">
-                            <ToggleButton x:Name="DropDownToggle"
-                                          Background="{TemplateBinding Background}"
-                                          BorderBrush="{TemplateBinding BorderBrush}"
-                                          BorderThickness="{TemplateBinding BorderThickness}"
-                                          Focusable="False"
-                                          ClickMode="Press"
-                                          IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
-                                <ToggleButton.Template>
-                                    <ControlTemplate TargetType="ToggleButton">
-                                        <Border Background="{TemplateBinding Background}"
-                                                BorderBrush="{TemplateBinding BorderBrush}"
-                                                BorderThickness="{TemplateBinding BorderThickness}"
-                                                CornerRadius="7">
-                                            <Path Data="M5 7l5 5 5-5"
-                                                  Stroke="#A8A8A8"
-                                                  StrokeThickness="1.6"
-                                                  StrokeStartLineCap="Round"
-                                                  StrokeEndLineCap="Round"
-                                                  HorizontalAlignment="Right"
-                                                  VerticalAlignment="Center"
-                                                  Margin="0,0,9,0"
-                                                  Width="10"
-                                                  Height="10"
-                                                  Stretch="Uniform"/>
-                                        </Border>
-                                    </ControlTemplate>
-                                </ToggleButton.Template>
-                            </ToggleButton>
-                            <ContentPresenter IsHitTestVisible="False"
-                                              Margin="9,0,28,0"
-                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              Content="{TemplateBinding SelectionBoxItem}"
-                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                                              ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
-                                              RecognizesAccessKey="True"/>
-                            <Popup x:Name="PART_Popup"
-                                   Placement="Bottom"
-                                   PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
-                                   AllowsTransparency="True"
-                                   Focusable="False"
-                                   PopupAnimation="Fade"
-                                   MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
-                                   IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
-                                <Border Background="#222222"
-                                        BorderBrush="#454545"
-                                        BorderThickness="1"
-                                        CornerRadius="8"
-                                        Padding="3">
-                                    <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}"
-                                                  CanContentScroll="True"
-                                                  SnapsToDevicePixels="True">
-                                        <ItemsPresenter x:Name="ItemsPresenter"
-                                                        KeyboardNavigation.DirectionalNavigation="Contained"/>
-                                    </ScrollViewer>
-                                </Border>
-                            </Popup>
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="DropDownToggle" Property="Background" Value="#2D2D2D"/>
-                                <Setter TargetName="DropDownToggle" Property="BorderBrush" Value="#5A5A5A"/>
-                            </Trigger>
-                            <Trigger Property="IsDropDownOpen" Value="True">
-                                <Setter TargetName="DropDownToggle" Property="BorderBrush" Value="#6A6A6A"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="DropDownToggle" Property="BorderBrush" Value="#8AB4F8"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="DropDownToggle" Property="Opacity" Value="0.55"/>
-                                <Setter Property="Foreground" Value="#777777"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+
     </Window.Resources>
 
     <Grid x:Name="RootContainer">
@@ -418,458 +294,10 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- TAB 1: MEDIA CONTROLLER + WAVE PROGRESS -->
-                    <Grid x:Name="MediaPanel" Grid.Row="1">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-
-                        <Grid Grid.Row="0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-
-                            <Border Grid.Column="0" Width="62" Height="62" CornerRadius="11" Background="#2A2A2A" VerticalAlignment="Center">
-                                <Border.Clip>
-                                    <RectangleGeometry Rect="0,0,62,62" RadiusX="11" RadiusY="11"/>
-                                </Border.Clip>
-                                <Grid>
-                                    <Path Data="M9 18V5l12-2v13M9 18c0 1.66-1.34 3-3 3s-3-1.34-3-3 1.34-3 3-3 3 1.34 3 3zm12-2c0 1.66-1.34 3-3 3s-3-1.34-3-3 1.34-3 3-3 3 1.34 3 3z"
-                                          Stroke="#5A5A5A"
-                                          StrokeThickness="1.6"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round"
-                                          StrokeLineJoin="Round"
-                                          Width="20"
-                                          Height="20"
-                                          Stretch="Uniform"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center"/>
-                                    <Image x:Name="ExpandedAlbumArt" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                </Grid>
-                            </Border>
-
-                            <Grid Grid.Column="1" Margin="13,0,0,0" VerticalAlignment="Center">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
-                                    <Grid x:Name="MediaTitleHost"
-                                          Height="19"
-                                          ClipToBounds="True"
-                                          SizeChanged="MediaTitle_SizeChanged">
-                                        <Canvas Height="19" VerticalAlignment="Center">
-                                            <TextBlock x:Name="MediaTitleText"
-                                                       Text="Nothing Playing"
-                                                       Foreground="#F5F5F5"
-                                                       FontSize="13"
-                                                       FontWeight="SemiBold"
-                                                       Canvas.Top="0"
-                                                       SizeChanged="MediaTitle_SizeChanged">
-                                                <TextBlock.RenderTransform>
-                                                    <TranslateTransform x:Name="MediaTitleScrollTransform" X="0"/>
-                                                </TextBlock.RenderTransform>
-                                            </TextBlock>
-                                        </Canvas>
-                                    </Grid>
-                                    <TextBlock x:Name="MediaArtistText"
-                                               Text="No active media session"
-                                               Foreground="#8A8A8A"
-                                               FontSize="11.5"
-                                               TextTrimming="CharacterEllipsis"
-                                               Margin="0,2,0,0"/>
-                                </StackPanel>
-
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Button AutomationProperties.Name="Previous media item" Style="{StaticResource MinimalIconButton}" Width="28" Height="28" Click="PrevMediaBtn_Click" ToolTip="Previous">
-                                        <Path Data="M19 20L9 12l10-8v16zM5 19V5"
-                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                              StrokeThickness="1.8"
-                                              StrokeStartLineCap="Round"
-                                              StrokeEndLineCap="Round"
-                                              StrokeLineJoin="Round"
-                                              Width="12"
-                                              Height="12"
-                                              Stretch="Uniform"/>
-                                    </Button>
-
-                                    <Button x:Name="PlayPauseBtn" AutomationProperties.Name="Play or pause media" Style="{StaticResource PrimaryActionButton}" Width="34" Height="34" Click="PlayPauseBtn_Click" Margin="4,0" ToolTip="Play / Pause">
-                                        <Grid>
-                                            <Path x:Name="PlayIcon"
-                                                  Data="M6 4l14 8-14 8V4z"
-                                                  Fill="#202020"
-                                                  Width="12"
-                                                  Height="12"
-                                                  Margin="2,0,0,0"
-                                                  Stretch="Uniform"/>
-                                            <Path x:Name="PauseIcon"
-                                                  Data="M6 4h4v16H6V4zm8 0h4v16h-4V4z"
-                                                  Fill="#202020"
-                                                  Width="11"
-                                                  Height="11"
-                                                  Stretch="Uniform"
-                                                  Visibility="Collapsed"/>
-                                        </Grid>
-                                    </Button>
-
-                                    <Button AutomationProperties.Name="Next media item" Style="{StaticResource MinimalIconButton}" Width="28" Height="28" Click="NextMediaBtn_Click" ToolTip="Next">
-                                        <Path Data="M5 4l10 8-10 8V4zM19 5v14"
-                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                              StrokeThickness="1.8"
-                                              StrokeStartLineCap="Round"
-                                              StrokeEndLineCap="Round"
-                                              StrokeLineJoin="Round"
-                                              Width="12"
-                                              Height="12"
-                                              Stretch="Uniform"/>
-                                    </Button>
-                                </StackPanel>
-                            </Grid>
-                        </Grid>
-
-                        <!-- Wave Progress Bar -->
-                        <Grid Grid.Row="1" Margin="0,10,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-
-                            <TextBlock x:Name="MediaTimeElapsed"
-                                       Grid.Column="0"
-                                       Text="0:00"
-                                       Foreground="#7A7A7A"
-                                       FontSize="10"
-                                       Typography.NumeralAlignment="Tabular"
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,8,0"/>
-
-                            <Grid x:Name="WaveProgressHost"
-                                  Grid.Column="1"
-                                  Height="16"
-                                  Background="Transparent"
-                                  Cursor="Hand"
-                                  SizeChanged="WaveProgressHost_SizeChanged"
-                                  MouseLeftButtonDown="WaveProgressHost_MouseLeftButtonDown"
-                                  MouseLeftButtonUp="WaveProgressHost_MouseLeftButtonUp"
-                                  MouseMove="WaveProgressHost_MouseMove"
-                                  MouseLeave="WaveProgressHost_MouseLeave"
-                                  LostMouseCapture="WaveProgressHost_LostMouseCapture">
-                                <Grid x:Name="WaveTrackClipHost" ClipToBounds="True">
-                                    <Path x:Name="WaveTrackPath"
-                                          Stroke="#444444"
-                                          Stretch="None"
-                                          StrokeThickness="2"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round"/>
-                                </Grid>
-                                <Grid x:Name="WavePlayedClipHost" ClipToBounds="True">
-                                    <Grid.OpacityMask>
-                                        <LinearGradientBrush MappingMode="Absolute" StartPoint="0,8" EndPoint="16,8">
-                                            <GradientStop Color="#00FFFFFF" Offset="0"/>
-                                            <GradientStop Color="#FFFFFFFF" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Grid.OpacityMask>
-                                    <Path x:Name="WavePlayedPath"
-                                          Stroke="#F5F5F5"
-                                          Stretch="None"
-                                          StrokeThickness="2"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round"
-                                          StrokeLineJoin="Round"/>
-                                </Grid>
-                                <Canvas IsHitTestVisible="False">
-                                    <Ellipse x:Name="WaveThumbGlow" Width="16" Height="16" Canvas.Top="0" Canvas.Left="-8"/>
-                                    <Ellipse x:Name="WaveThumb" Width="7" Height="7" Fill="#FFFFFF" Canvas.Top="4.5" Canvas.Left="-3.5"/>
-                                    <Border x:Name="WaveSeekPreview"
-                                            Width="48"
-                                            Height="18"
-                                            Canvas.Top="-23"
-                                            Visibility="Collapsed"
-                                            Background="#F0222222"
-                                            BorderBrush="#70484848"
-                                            BorderThickness="1"
-                                            CornerRadius="5">
-                                        <TextBlock x:Name="WaveSeekPreviewText"
-                                                   Foreground="#F5F5F5"
-                                                   FontSize="9.5"
-                                                   FontWeight="Medium"
-                                                   Typography.NumeralAlignment="Tabular"
-                                                   TextAlignment="Center"
-                                                   VerticalAlignment="Center"/>
-                                    </Border>
-                                </Canvas>
-                            </Grid>
-
-                            <TextBlock x:Name="MediaTimeDuration"
-                                       Grid.Column="2"
-                                       Text="0:00"
-                                       Foreground="#7A7A7A"
-                                       FontSize="10"
-                                       Typography.NumeralAlignment="Tabular"
-                                       VerticalAlignment="Center"
-                                       Margin="8,0,0,0"/>
-                        </Grid>
-                    </Grid>
+                    <views:MediaPlayerView x:Name="MediaPlayerView" Grid.Row="1"/>
 
                     <!-- TAB 2: FILE DROP SHELF -->
-                    <Grid x:Name="ShelfPanel" Grid.Row="1" Visibility="Collapsed" PreviewKeyDown="ShelfPanel_PreviewKeyDown">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-
-                        <Border x:Name="ShelfDropBorder"
-                                Grid.Row="0"
-                                Background="{StaticResource IslandInsetBackground}"
-                                BorderBrush="{StaticResource IslandInsetBorder}"
-                                BorderThickness="1"
-                                CornerRadius="10"
-                                Padding="6">
-                            <Grid>
-                                <StackPanel x:Name="ShelfEmptyHint"
-                                            HorizontalAlignment="Center"
-                                            VerticalAlignment="Center">
-                                    <Path Data="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"
-                                          Stroke="#555555"
-                                          StrokeThickness="1.6"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round"
-                                          StrokeLineJoin="Round"
-                                          Width="20"
-                                          Height="20"
-                                          Stretch="Uniform"
-                                          HorizontalAlignment="Center"
-                                          Margin="0,0,0,6"/>
-                                    <TextBlock Text="Drop files or folders here"
-                                               Foreground="#8A8A8A"
-                                               FontSize="12"
-                                               FontWeight="Medium"
-                                               TextAlignment="Center"/>
-                                    <TextBlock Text="Or click Paste (Ctrl+V) to stage screenshots &amp; files"
-                                               Foreground="#8A8A8A"
-                                               FontSize="10.5"
-                                               Margin="0,2,0,0"
-                                               TextAlignment="Center"/>
-                                </StackPanel>
-
-                                <ScrollViewer VerticalScrollBarVisibility="Hidden"
-                                              HorizontalScrollBarVisibility="Disabled"
-                                              PreviewMouseWheel="ListScrollViewer_PreviewMouseWheel">
-                                    <ItemsControl x:Name="ShelfItemsControl">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border x:Name="RowBorder"
-                                                        CornerRadius="7"
-                                                        Padding="8,5,6,5"
-                                                        Margin="0,0,0,4"
-                                                        Cursor="Hand"
-                                                        MouseLeftButtonDown="ShelfItem_MouseLeftButtonDown"
-                                                        PreviewMouseMove="ShelfItem_PreviewMouseMove"
-                                                        Tag="{Binding FullPath}">
-                                                    <Border.ToolTip>
-                                                        <ToolTip>
-                                                            <StackPanel MaxWidth="260">
-                                                                <TextBlock Text="{Binding FileName}" Style="{StaticResource TooltipTitle}" TextWrapping="Wrap"/>
-                                                                <TextBlock Text="{Binding Subtitle}" Style="{StaticResource TooltipLabel}" Margin="0,2,0,0"/>
-                                                                <Border Height="1" Background="#303030" Margin="0,5,0,5"/>
-                                                                <TextBlock Text="{Binding FullPath}" Style="{StaticResource TooltipLabel}" TextWrapping="Wrap" Foreground="#787878"/>
-                                                            </StackPanel>
-                                                        </ToolTip>
-                                                    </Border.ToolTip>
-                                                    <Border.Style>
-                                                        <Style TargetType="Border">
-                                                            <Setter Property="Background" Value="#242424"/>
-                                                            <Style.Triggers>
-                                                                <Trigger Property="IsMouseOver" Value="True">
-                                                                    <Setter Property="Background" Value="#2C2C2C"/>
-                                                                </Trigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Border.Style>
-                                                    <Border.ContextMenu>
-                                                        <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
-                                                            <MenuItem Style="{StaticResource DarkMenuItemStyle}" Header="Open" Tag="{Binding FullPath}" Click="OpenShelfItem_Click"/>
-                                                            <MenuItem Style="{StaticResource DarkMenuItemStyle}" Header="Show in Explorer" Tag="{Binding FullPath}" Click="RevealShelfItem_Click"/>
-                                                            <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
-                                                            <MenuItem Style="{StaticResource DarkMenuItemStyle}" Header="Copy File" Tag="{Binding FullPath}" Click="CopyShelfItem_Click"/>
-                                                            <MenuItem Style="{StaticResource DarkMenuItemStyle}" Header="Copy Path" Tag="{Binding FullPath}" Click="CopyShelfItemPath_Click"/>
-                                                            <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
-                                                            <MenuItem Style="{StaticResource DarkMenuItemStyle}" Header="Remove Missing" Click="RemoveMissingShelfItems_Click"/>
-                                                            <MenuItem Style="{StaticResource DarkMenuItemStyle}" Header="Remove" Tag="{Binding FullPath}" Click="RemoveShelfItem_Click"/>
-                                                        </ContextMenu>
-                                                    </Border.ContextMenu>
-
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                            <ColumnDefinition Width="*"/>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                        </Grid.ColumnDefinitions>
-
-                                                        <!-- Thumbnail or Shell Icon -->
-                                                        <Border Grid.Column="0"
-                                                                Width="24"
-                                                                Height="24"
-                                                                CornerRadius="5"
-                                                                Background="Transparent"
-                                                                Margin="0,0,8,0">
-                                                            <Border.Clip>
-                                                                <RectangleGeometry Rect="0,0,24,24" RadiusX="5" RadiusY="5"/>
-                                                            </Border.Clip>
-                                                            <Image Source="{Binding Thumbnail}"
-                                                                   Stretch="Uniform"
-                                                                   RenderOptions.BitmapScalingMode="HighQuality"/>
-                                                        </Border>
-
-                                                        <!-- Name & Subtitle -->
-                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" MinWidth="0">
-                                                            <TextBlock Text="{Binding FileName}"
-                                                                       FontSize="11.5"
-                                                                       FontWeight="Medium"
-                                                                       TextTrimming="CharacterEllipsis">
-                                                                <TextBlock.Style>
-                                                                    <Style TargetType="TextBlock">
-                                                                        <Setter Property="Foreground" Value="#EBEBEB"/>
-                                                                        <Style.Triggers>
-                                                                            <DataTrigger Binding="{Binding Exists}" Value="False">
-                                                                                <Setter Property="Foreground" Value="#888888"/>
-                                                                                <Setter Property="TextDecorations" Value="Strikethrough"/>
-                                                                            </DataTrigger>
-                                                                        </Style.Triggers>
-                                                                    </Style>
-                                                                </TextBlock.Style>
-                                                            </TextBlock>
-                                                            <TextBlock Text="{Binding Subtitle}"
-                                                                       FontSize="10"
-                                                                       TextTrimming="CharacterEllipsis">
-                                                                <TextBlock.Style>
-                                                                    <Style TargetType="TextBlock">
-                                                                        <Setter Property="Foreground" Value="#7A7A7A"/>
-                                                                        <Style.Triggers>
-                                                                            <DataTrigger Binding="{Binding Exists}" Value="False">
-                                                                                <Setter Property="Foreground" Value="#E06C75"/>
-                                                                            </DataTrigger>
-                                                                        </Style.Triggers>
-                                                                    </Style>
-                                                                </TextBlock.Style>
-                                                            </TextBlock>
-                                                        </StackPanel>
-
-                                                        <!-- Quick Actions (shown on hover) -->
-                                                        <Button Grid.Column="2"
-                                                                Background="Transparent"
-                                                                BorderThickness="0"
-                                                                Margin="6,0,0,0"
-                                                                Padding="3"
-                                                                Cursor="Hand"
-                                                                Tag="{Binding FullPath}"
-                                                                Click="CopyShelfItem_Click"
-                                                                ToolTip="Copy file to clipboard">
-                                                            <Button.Style>
-                                                                <Style TargetType="Button">
-                                                                    <Setter Property="Opacity" Value="0"/>
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding IsMouseOver, ElementName=RowBorder}" Value="True">
-                                                                            <Setter Property="Opacity" Value="1"/>
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </Button.Style>
-                                                            <Path Data="M8 4v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7.242a2 2 0 0 0-.602-1.43L16.083 2.57A2 2 0 0 0 14.685 2H10a2 2 0 0 0-2 2z M16 18v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2"
-                                                                  Stroke="#8A8A8A"
-                                                                  StrokeThickness="1.5"
-                                                                  StrokeLineJoin="Round"
-                                                                  Width="10"
-                                                                  Height="10"
-                                                                  Stretch="Uniform"/>
-                                                        </Button>
-                                                        <Button Grid.Column="3"
-                                                                Background="Transparent"
-                                                                BorderThickness="0"
-                                                                Margin="4,0,0,0"
-                                                                Padding="3"
-                                                                Cursor="Hand"
-                                                                Tag="{Binding FullPath}"
-                                                                Click="RemoveShelfItem_Click"
-                                                                ToolTip="Remove">
-                                                            <Path Data="M18 6L6 18M6 6l12 12"
-                                                                  Stroke="#777777"
-                                                                  StrokeThickness="1.6"
-                                                                  StrokeStartLineCap="Round"
-                                                                  StrokeEndLineCap="Round"
-                                                                  Width="8"
-                                                                  Height="8"
-                                                                  Stretch="Uniform"/>
-                                                        </Button>
-                                                    </Grid>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </ScrollViewer>
-
-                                <!-- Drag-over visual feedback overlay -->
-                                <Border x:Name="ShelfDragOverlay"
-                                        Background="#CC151E2B"
-                                        CornerRadius="8"
-                                        Visibility="Collapsed"
-                                        IsHitTestVisible="False">
-                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <TextBlock Text="Drop to stage on Shelf"
-                                                   Foreground="#7AB4FF"
-                                                   FontSize="12.5"
-                                                   FontWeight="SemiBold"
-                                                   HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Files &amp; folders will be ready to drag anywhere"
-                                                   Foreground="#99BBE6"
-                                                   FontSize="10.5"
-                                                   Margin="0,2,0,0"
-                                                   HorizontalAlignment="Center"/>
-                                    </StackPanel>
-                                </Border>
-                            </Grid>
-                        </Border>
-
-                        <DockPanel Grid.Row="1" Margin="0,7,0,0">
-                            <TextBlock x:Name="ShelfStatusText"
-                                       Text="Drag out, double-click, or right-click"
-                                       Foreground="#6E6E6E"
-                                       FontSize="10.5"
-                                       VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis"/>
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button Content="Paste"
-                                        Style="{StaticResource SubtlePillButton}"
-                                        FontSize="10.5"
-                                        Padding="8,3"
-                                        Margin="0,0,4,0"
-                                        Click="PasteShelfBtn_Click"
-                                        ToolTip="Paste files or screenshot from clipboard (Ctrl+V)"/>
-                                <Button x:Name="DragAllShelfBtn"
-                                        Content="Drag All"
-                                        Style="{StaticResource SubtlePillButton}"
-                                        FontSize="10.5"
-                                        Padding="8,3"
-                                        Margin="0,0,4,0"
-                                        Cursor="SizeAll"
-                                        PreviewMouseLeftButtonDown="DragAllShelfBtn_MouseLeftButtonDown"
-                                        PreviewMouseMove="DragAllShelfBtn_PreviewMouseMove"
-                                        ToolTip="Drag all shelf files at once"/>
-                                <Button x:Name="ClearShelfBtn"
-                                        Content="Clear"
-                                        Style="{StaticResource SubtlePillButton}"
-                                        FontSize="10.5"
-                                        Padding="8,3"
-                                        Click="ClearShelfBtn_Click"/>
-                            </StackPanel>
-                        </DockPanel>
-                    </Grid>
+                    <views:ShelfView x:Name="ShelfPanel" Grid.Row="1" Visibility="Collapsed"/>
 
                     <!-- TAB 3: CLIPBOARD HISTORY -->
                     <views:ClipsView x:Name="ClipsPanel" Grid.Row="1" Visibility="Collapsed"/>
@@ -917,15 +345,42 @@
                                                         BorderThickness="1"
                                                         Margin="0,0,7,7"
                                                         Cursor="Hand"
+                                                        Focusable="True"
+                                                        KeyboardNavigation.IsTabStop="True"
+                                                        AutomationProperties.Name="{Binding Name}"
                                                         AllowDrop="True"
                                                         Tag="{Binding ExecutablePath}"
                                                         MouseLeftButtonDown="AppItem_MouseLeftButtonDown"
                                                         MouseMove="AppItem_MouseMove"
                                                         MouseLeftButtonUp="AppItem_MouseLeftButtonUp"
-                                                        MouseRightButtonUp="AppItem_MouseRightButtonUp"
+                                                        KeyDown="AppItem_KeyDown"
                                                         DragOver="AppItem_DragOver"
                                                         Drop="AppItem_Drop"
                                                         ToolTip="{Binding Name}">
+                                                    <Border.ContextMenu>
+                                                        <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
+                                                                     Style="{StaticResource FreeIslandContextMenuStyle}"
+                                                                     Width="142">
+                                                            <MenuItem Header="Unpin"
+                                                                      Style="{StaticResource FreeIslandContextMenuItemStyle}"
+                                                                      Tag="{Binding ExecutablePath}"
+                                                                      Click="UnpinAppContextMenu_Click">
+                                                                <MenuItem.Icon>
+                                                                    <Border Width="18" Height="18" CornerRadius="5" Background="#38312D">
+                                                                        <Path Data="M4,9 L14,9"
+                                                                              Width="10"
+                                                                              Height="10"
+                                                                              Stroke="#D5B6A1"
+                                                                              StrokeThickness="1.8"
+                                                                              StrokeStartLineCap="Round"
+                                                                              StrokeEndLineCap="Round"
+                                                                              HorizontalAlignment="Center"
+                                                                              VerticalAlignment="Center"/>
+                                                                    </Border>
+                                                                </MenuItem.Icon>
+                                                            </MenuItem>
+                                                        </ContextMenu>
+                                                    </Border.ContextMenu>
                                                     <Border.Style>
                                                         <Style TargetType="Border">
                                                             <Setter Property="Background" Value="#242424"/>
@@ -934,6 +389,10 @@
                                                                 <Trigger Property="IsMouseOver" Value="True">
                                                                     <Setter Property="Background" Value="#2F2F2F"/>
                                                                     <Setter Property="BorderBrush" Value="#484848"/>
+                                                                </Trigger>
+                                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                                    <Setter Property="BorderBrush" Value="#B7A38D"/>
+                                                                    <Setter Property="BorderThickness" Value="2"/>
                                                                 </Trigger>
                                                             </Style.Triggers>
                                                         </Style>
@@ -945,45 +404,28 @@
                                                                RenderOptions.BitmapScalingMode="HighQuality"
                                                                HorizontalAlignment="Center"
                                                                VerticalAlignment="Center"/>
-                                                        <Button Width="14"
-                                                                Height="14"
-                                                                HorizontalAlignment="Right"
-                                                                VerticalAlignment="Top"
-                                                                Margin="0,2,2,0"
-                                                                Padding="0"
-                                                                BorderThickness="0"
-                                                                Cursor="Hand"
-                                                                Tag="{Binding ExecutablePath}"
-                                                                Click="RemoveAppItem_Click"
-                                                                ToolTip="Unpin">
-                                                            <Button.Style>
-                                                                <Style TargetType="Button">
+                                                        <Border Width="26"
+                                                                Height="26"
+                                                                CornerRadius="7"
+                                                                Background="#303030"
+                                                                IsHitTestVisible="False">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border">
                                                                     <Setter Property="Visibility" Value="Collapsed"/>
-                                                                    <Setter Property="Background" Value="#181818"/>
-                                                                    <Setter Property="Template">
-                                                                        <Setter.Value>
-                                                                            <ControlTemplate TargetType="Button">
-                                                                                <Border Background="{TemplateBinding Background}" CornerRadius="7">
-                                                                                    <Path Data="M18 6L6 18M6 6l12 12"
-                                                                                          Stroke="#B0B0B0"
-                                                                                          StrokeThickness="1.8"
-                                                                                          StrokeStartLineCap="Round"
-                                                                                          StrokeEndLineCap="Round"
-                                                                                          Width="6"
-                                                                                          Height="6"
-                                                                                          Stretch="Uniform"/>
-                                                                                </Border>
-                                                                            </ControlTemplate>
-                                                                        </Setter.Value>
-                                                                    </Setter>
                                                                     <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Border}}" Value="True">
+                                                                        <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
                                                                             <Setter Property="Visibility" Value="Visible"/>
                                                                         </DataTrigger>
                                                                     </Style.Triggers>
                                                                 </Style>
-                                                            </Button.Style>
-                                                        </Button>
+                                                            </Border.Style>
+                                                            <TextBlock Text="{Binding IconFallbackText}"
+                                                                       Foreground="#C8C8C8"
+                                                                       FontSize="15"
+                                                                       FontWeight="SemiBold"
+                                                                       HorizontalAlignment="Center"
+                                                                       VerticalAlignment="Center"/>
+                                                        </Border>
                                                     </Grid>
                                                 </Border>
                                             </DataTemplate>
@@ -994,327 +436,61 @@
                         </Border>
 
                         <DockPanel Grid.Row="1" Margin="0,7,0,0">
-                            <TextBlock Text="Click to launch · Right-click to unpin" Foreground="#666666" FontSize="10.5" VerticalAlignment="Center"/>
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button Content="+ Pin"
+                            <Grid DockPanel.Dock="Right" HorizontalAlignment="Right">
+                                <StackPanel x:Name="AppsActionButtons" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button x:Name="AddAppBtn"
+                                            Content="+ Pin"
+                                            Style="{StaticResource SubtlePillButton}"
+                                            Padding="10,3"
+                                            Margin="0,0,4,0"
+                                            Click="AddAppBtn_Click"/>
+                                    <Button x:Name="ClearAppsBtn"
+                                            Content="Clear all"
+                                            Style="{StaticResource SubtlePillButton}"
+                                            Padding="10,3"
+                                            Click="ClearAppsBtn_Click"/>
+                                </StackPanel>
+                                <StackPanel x:Name="AppsClearConfirmation" Orientation="Horizontal" HorizontalAlignment="Right" Visibility="Collapsed">
+                                    <TextBlock x:Name="AppsClearConfirmationText"
+                                               Text="Remove all pinned apps?"
+                                               Foreground="#C8C8C8"
+                                               FontSize="10.5"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,7,0"/>
+                                    <Button Content="Cancel"
+                                            Style="{StaticResource SubtlePillButton}"
+                                            Padding="9,3"
+                                            Margin="0,0,4,0"
+                                            Click="CancelClearAppsBtn_Click"/>
+                                    <Button Content="Remove"
+                                            Style="{StaticResource SubtlePillButton}"
+                                            Background="#573737"
+                                            Foreground="#F0CCCC"
+                                            Padding="9,3"
+                                            Click="ConfirmClearAppsBtn_Click"/>
+                                </StackPanel>
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock x:Name="AppsStatusText"
+                                           Text="Click to launch · Right-click for options"
+                                           Foreground="#777777"
+                                           FontSize="10.5"
+                                           MaxWidth="185"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center"
+                                           ToolTip="Click to launch; right-click an app for options."/>
+                                <Button x:Name="AppsRetryBtn"
+                                        Content="Retry"
                                         Style="{StaticResource SubtlePillButton}"
-                                        Padding="10,3"
-                                        Margin="0,0,4,0"
-                                        Click="AddAppBtn_Click"/>
-                                <Button Content="Clear"
-                                        Style="{StaticResource SubtlePillButton}"
-                                        Padding="10,3"
-                                        Click="ClearAppsBtn_Click"/>
+                                        Padding="8,2"
+                                        Margin="6,0,0,0"
+                                        Visibility="Collapsed"
+                                        Click="AppsRetryBtn_Click"/>
                             </StackPanel>
                         </DockPanel>
                     </Grid>
 
-                    <!-- TAB 4: SYSTEM CONTROLS (VOLUME, BRIGHTNESS, BATTERY, SNIP, TIMER) -->
-                    <StackPanel x:Name="ToolsPanel" Grid.Row="1" Visibility="Collapsed" VerticalAlignment="Center">
-                        <!-- Audio Output -->
-                        <Grid Margin="0,0,0,8">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-
-                            <TextBlock Text="OUTPUT"
-                                       Grid.Row="0"
-                                       Foreground="#858585"
-                                       FontSize="9.5"
-                                       FontWeight="SemiBold"
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,8,0"/>
-                            <ComboBox x:Name="AudioOutputCombo"
-                                      Grid.Row="0"
-                                      Grid.Column="1"
-                                      Height="28"
-                                      Style="{StaticResource SystemAudioOutputComboBox}"
-                                      SelectedValuePath="Id"
-                                      SelectionChanged="AudioOutputCombo_SelectionChanged"
-                                      ToolTip="Choose the system audio output device">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding Name}"
-                                                   Foreground="#E2E2E2"
-                                                   TextTrimming="CharacterEllipsis"/>
-                                    </DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
-                            <Border Grid.Column="2"
-                                    Grid.Row="0"
-                                    Background="{StaticResource IslandInsetBackground}"
-                                    BorderBrush="{StaticResource IslandInsetBorder}"
-                                    BorderThickness="1"
-                                    CornerRadius="8"
-                                    Padding="8,4"
-                                    Margin="7,0,0,0">
-                                <TextBlock x:Name="NetworkStatusText"
-                                           Text="Offline"
-                                           Foreground="#A3A3A3"
-                                           FontSize="10.5"
-                                           VerticalAlignment="Center"
-                                           ToolTip="Network connection type; no network details are collected"/>
-                            </Border>
-                            <TextBlock x:Name="AudioOutputStatusText"
-                                       Grid.Row="1"
-                                       Grid.Column="1"
-                                       Grid.ColumnSpan="2"
-                                       Foreground="#FF8A80"
-                                       FontSize="10"
-                                       Margin="7,4,0,0"
-                                       TextWrapping="Wrap"
-                                       Visibility="Collapsed"/>
-                        </Grid>
-
-                        <!-- Volume Row -->
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="40"/>
-                            </Grid.ColumnDefinitions>
-
-                            <Button x:Name="MuteBtn"
-                                    Grid.Column="0"
-                                    Style="{StaticResource MinimalIconButton}"
-                                    Width="28"
-                                    Height="28"
-                                    Click="MuteBtn_Click"
-                                    ToolTip="Mute / Unmute">
-                                <Grid>
-                                    <Path x:Name="VolumeOnIcon"
-                                          Data="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"
-                                          Stroke="#D4D4D4"
-                                          StrokeThickness="1.6"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round"
-                                          StrokeLineJoin="Round"
-                                          Width="14"
-                                          Height="14"
-                                          Stretch="Uniform"/>
-                                    <Path x:Name="VolumeMuteIcon"
-                                          Data="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6"
-                                          Stroke="#8A8A8A"
-                                          StrokeThickness="1.6"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round"
-                                          StrokeLineJoin="Round"
-                                          Width="14"
-                                          Height="14"
-                                          Stretch="Uniform"
-                                          Visibility="Collapsed"/>
-                                </Grid>
-                            </Button>
-
-                            <Slider x:Name="VolumeSlider"
-                                    Grid.Column="1"
-                                    Style="{StaticResource MinimalSlider}"
-                                    Minimum="0"
-                                    Maximum="100"
-                                    VerticalAlignment="Center"
-                                    Margin="8,0"
-                                    ValueChanged="VolumeSlider_ValueChanged"/>
-
-                            <TextBlock x:Name="VolumePercentText"
-                                       Grid.Column="2"
-                                       Text="100%"
-                                       Foreground="#D4D4D4"
-                                       FontSize="11.5"
-                                       FontWeight="Medium"
-                                       Typography.NumeralAlignment="Tabular"
-                                       VerticalAlignment="Center"
-                                       TextAlignment="Right"/>
-                        </Grid>
-
-                        <!-- Brightness Row -->
-                        <Grid Margin="0,0,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="40"/>
-                            </Grid.ColumnDefinitions>
-
-                            <Border Grid.Column="0" Width="28" Height="28">
-                                <Path Data="M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"
-                                      Stroke="#D4D4D4"
-                                      StrokeThickness="1.6"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round"
-                                      Width="14"
-                                      Height="14"
-                                      Stretch="Uniform"
-                                      HorizontalAlignment="Center"
-                                      VerticalAlignment="Center"/>
-                            </Border>
-
-                            <Slider x:Name="BrightnessSlider"
-                                    Grid.Column="1"
-                                    Style="{StaticResource MinimalSlider}"
-                                    Minimum="0"
-                                    Maximum="100"
-                                    VerticalAlignment="Center"
-                                    Margin="8,0"
-                                    ToolTipService.ShowOnDisabled="True"
-                                    ValueChanged="BrightnessSlider_ValueChanged"/>
-
-                            <TextBlock x:Name="BrightnessUnavailableText"
-                                       Grid.Column="1"
-                                       Text="Unavailable on this display"
-                                       Foreground="#8A8A8A"
-                                       FontSize="11"
-                                       VerticalAlignment="Center"
-                                       Margin="8,0"
-                                       Visibility="Collapsed"/>
-
-                            <TextBlock x:Name="BrightnessPercentText"
-                                       Grid.Column="2"
-                                       Text="100%"
-                                       Foreground="#D4D4D4"
-                                       FontSize="11.5"
-                                       FontWeight="Medium"
-                                       Typography.NumeralAlignment="Tabular"
-                                       VerticalAlignment="Center"
-                                       TextAlignment="Right"/>
-                        </Grid>
-
-                        <!-- Quick Actions & Status Row -->
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-
-                            <!-- Battery / Power Pill -->
-                            <Border Grid.Column="0" Background="{StaticResource IslandInsetBackground}" BorderBrush="{StaticResource IslandInsetBorder}" BorderThickness="1" CornerRadius="8" Padding="9,4">
-                                <TextBlock x:Name="BatteryStatusText"
-                                           Text="AC Power"
-                                           Foreground="#A3A3A3"
-                                           FontSize="11"
-                                           FontWeight="Medium"
-                                           Typography.NumeralAlignment="Tabular"
-                                           VerticalAlignment="Center"/>
-                            </Border>
-
-                            <!-- Quick Actions -->
-                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button Content="Snip"
-                                        Style="{StaticResource SubtlePillButton}"
-                                        Padding="8,4"
-                                        Click="SnipBtn_Click"
-                                        ToolTip="Open Windows Snipping Tool"/>
-
-                                <Button x:Name="TimerOptionsBtn"
-                                        Style="{StaticResource SubtlePillButton}"
-                                        Margin="4,0,0,0"
-                                        Padding="8,4"
-                                        Click="TimerOptionsBtn_Click"
-                                        ToolTip="Choose a focus timer preset">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="Timer"/>
-                                        <Path Data="M5 7l5 5 5-5"
-                                              Stroke="#A8A8A8"
-                                              StrokeThickness="1.5"
-                                              StrokeStartLineCap="Round"
-                                              StrokeEndLineCap="Round"
-                                              Width="8"
-                                              Height="8"
-                                              Stretch="Uniform"
-                                              Margin="5,0,0,0"
-                                              VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                </Button>
-
-                                <Button x:Name="TimerStartPauseBtn"
-                                        Content="25:00"
-                                        Style="{StaticResource SubtlePillButton}"
-                                        Margin="4,0,0,0"
-                                        Padding="8,4"
-                                        Click="TimerStartPauseBtn_Click"
-                                        ToolTip="Start / Pause Timer"/>
-                            </StackPanel>
-                        </Grid>
-
-                        <Popup x:Name="TimerOptionsPopup"
-                               PlacementTarget="{Binding ElementName=TimerOptionsBtn}"
-                               Placement="Top"
-                               StaysOpen="False"
-                               AllowsTransparency="True"
-                               PopupAnimation="Fade">
-                            <Border Background="#1E1E1E"
-                                    BorderBrush="#454545"
-                                    BorderThickness="1"
-                                    CornerRadius="10"
-                                    Padding="9"
-                                    Width="220">
-                                <StackPanel>
-                                    <TextBlock Text="FOCUS TIMER"
-                                               Foreground="#8A8A8A"
-                                               FontSize="9"
-                                               FontWeight="SemiBold"
-                                               Margin="2,0,0,6"/>
-                                    <UniformGrid Columns="3">
-                                        <Button Content="5 min" Style="{StaticResource SubtlePillButton}" Margin="2" Padding="6,4" Tag="5" Click="TimerPresetBtn_Click"/>
-                                        <Button Content="15 min" Style="{StaticResource SubtlePillButton}" Margin="2" Padding="6,4" Tag="15" Click="TimerPresetBtn_Click"/>
-                                        <Button Content="25 min" Style="{StaticResource SubtlePillButton}" Margin="2" Padding="6,4" Tag="25" Click="TimerPresetBtn_Click"/>
-                                        <Button Content="45 min" Style="{StaticResource SubtlePillButton}" Margin="2" Padding="6,4" Tag="45" Click="TimerPresetBtn_Click"/>
-                                        <Button Content="Custom…" Style="{StaticResource SubtlePillButton}" Margin="2" Padding="6,4" Click="CustomTimerOptionBtn_Click"/>
-                                    </UniformGrid>
-                                </StackPanel>
-                            </Border>
-                        </Popup>
-
-                        <Popup x:Name="CustomTimerPopup"
-                               PlacementTarget="{Binding ElementName=TimerOptionsBtn}"
-                               Placement="Top"
-                               StaysOpen="False"
-                               AllowsTransparency="True"
-                               PopupAnimation="Fade">
-                            <Border Background="#1E1E1E"
-                                    BorderBrush="#454545"
-                                    BorderThickness="1"
-                                    CornerRadius="10"
-                                    Padding="12"
-                                    Width="220">
-                                <StackPanel>
-                                    <TextBlock Text="Custom focus timer"
-                                               Foreground="#E5E5E5"
-                                               FontSize="12"
-                                               FontWeight="SemiBold"/>
-                                    <TextBlock Text="Choose 1–240 minutes"
-                                               Foreground="#8A8A8A"
-                                               FontSize="10"
-                                               Margin="0,3,0,8"/>
-                                    <TextBox x:Name="CustomTimerMinutesBox"
-                                             Text="25"
-                                             MaxLength="3"
-                                             Background="#292929"
-                                             Foreground="#F0F0F0"
-                                             BorderBrush="#454545"
-                                             Padding="7,5"
-                                             FontSize="12"
-                                             ToolTip="Enter minutes, from 1 to 240"/>
-                                    <TextBlock x:Name="CustomTimerErrorText"
-                                               Foreground="#FF8A80"
-                                               FontSize="10"
-                                               Margin="0,5,0,0"
-                                               Visibility="Collapsed"/>
-                                    <Button Content="Start timer"
-                                            Style="{StaticResource SubtlePillButton}"
-                                            HorizontalAlignment="Right"
-                                            Margin="0,9,0,0"
-                                            Padding="10,4"
-                                            Click="CustomTimerStartBtn_Click"/>
-                                </StackPanel>
-                            </Border>
-                        </Popup>
-                    </StackPanel>
+                    <views:SystemView x:Name="SystemPanel" Grid.Row="1" Visibility="Collapsed" VerticalAlignment="Center"/>
 
                     <!-- TAB 6: INTERNET SPEED TEST -->
                     <Grid x:Name="SpeedPanel" Grid.Row="1" Visibility="Collapsed" VerticalAlignment="Center">
@@ -1389,7 +565,7 @@
 
                             <TextBlock x:Name="SpeedStatusText"
                                        Grid.Column="0"
-                                       Text="Indicative · Cloudflare edge"
+                                       Text="Indicative Â· Cloudflare edge"
                                        Foreground="#8A8A8A"
                                        FontSize="11"
                                        VerticalAlignment="Center"

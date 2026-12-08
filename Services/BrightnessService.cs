@@ -55,6 +55,7 @@ public sealed class BrightnessService : IBrightnessController
     public string UnsupportedReason { get; private set; } =
         "Brightness control is unavailable for the selected display.";
     public event Action<int>? BrightnessChanged;
+    public event Action<string>? OperationFailed;
 
     public void Initialize(IntPtr hwnd)
     {
@@ -63,7 +64,7 @@ public sealed class BrightnessService : IBrightnessController
             _useWmi = true;
             IsSupported = true;
             UnsupportedReason = string.Empty;
-            _lastBrightness = GetBrightness();
+            if (TryGetBrightness(out int initialBrightness)) _lastBrightness = initialBrightness;
             _pollTimer = new DispatcherTimer(DispatcherPriority.Background)
             {
                 Interval = TimeSpan.FromSeconds(2)
@@ -168,9 +169,10 @@ public sealed class BrightnessService : IBrightnessController
         return false;
     }
 
-    public int GetBrightness()
+    public bool TryGetBrightness(out int brightness)
     {
-        if (!IsSupported) return 100;
+        brightness = 0;
+        if (!IsSupported) return false;
 
         try
         {
@@ -193,7 +195,8 @@ public sealed class BrightnessService : IBrightnessController
                             null,
                             item,
                             null);
-                        return Convert.ToInt32(val);
+                        brightness = Math.Clamp(Convert.ToInt32(val), 0, 100);
+                        return true;
                     }
                 }
             }
@@ -201,16 +204,17 @@ public sealed class BrightnessService : IBrightnessController
             {
                 if (GetMonitorBrightness(_dxvaMonitors[0].hPhysicalMonitor, out uint min, out uint cur, out uint max) && max > min)
                 {
-                    return (int)Math.Round((cur - min) * 100.0 / (max - min));
+                    brightness = (int)Math.Round((cur - min) * 100.0 / (max - min));
+                    return true;
                 }
             }
         }
         catch
         {
-            // Ignore read errors
+            return false;
         }
 
-        return 100;
+        return false;
     }
 
     public void SetBrightness(int percent)
@@ -235,11 +239,9 @@ public sealed class BrightnessService : IBrightnessController
 
     private void ApplyBrightness(int clamped)
     {
-        _lastBrightness = clamped;
-        _suppressPollUntil = DateTime.UtcNow.AddMilliseconds(700);
-
         try
         {
+            bool applied = false;
             if (_useWmi && _wmiService is not null)
             {
                 object? methods = _wmiService.GetType().InvokeMember(
@@ -259,18 +261,29 @@ public sealed class BrightnessService : IBrightnessController
                             null,
                             m,
                             [0, (byte)clamped]);
+                        applied = true;
                     }
                 }
             }
             else if (_dxvaMonitors is { Length: > 0 })
             {
                 uint target = (uint)Math.Round(_dxvaMin + (_dxvaMax - _dxvaMin) * (clamped / 100.0));
-                SetMonitorBrightness(_dxvaMonitors[0].hPhysicalMonitor, target);
+                applied = SetMonitorBrightness(_dxvaMonitors[0].hPhysicalMonitor, target);
             }
+
+            if (!applied)
+            {
+                OperationFailed?.Invoke("Brightness could not be changed. Check whether this display supports brightness control.");
+                return;
+            }
+
+            _lastBrightness = clamped;
+            _suppressPollUntil = DateTime.UtcNow.AddMilliseconds(700);
         }
-        catch
+        catch (Exception ex)
         {
-            // Ignore write errors
+            AppLog.Write("Could not set display brightness", ex);
+            OperationFailed?.Invoke("Brightness could not be changed. Try again or use the display controls.");
         }
     }
 
@@ -278,7 +291,7 @@ public sealed class BrightnessService : IBrightnessController
     {
         if (!_useWmi || _wmiService is null) return;
         if (DateTime.UtcNow < _suppressPollUntil) return;
-        int current = GetBrightness();
+        if (!TryGetBrightness(out int current)) return;
         if (current == _lastBrightness) return;
 
         _lastBrightness = current;

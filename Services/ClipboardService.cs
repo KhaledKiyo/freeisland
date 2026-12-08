@@ -64,7 +64,7 @@ public sealed class ClipboardService : IClipboardMonitor
         return updated;
     }
 
-    public void CopyText(string text)
+    public bool CopyText(string text)
     {
         try
         {
@@ -77,10 +77,12 @@ public sealed class ClipboardService : IClipboardMonitor
                 }
             }
             Clipboard.SetText(text);
+            return true;
         }
         catch
         {
             lock (_suppressionLock) _suppressedText = null;
+            return false;
         }
     }
 
@@ -106,7 +108,6 @@ public sealed class ClipboardService : IClipboardMonitor
                 string text = Clipboard.GetText();
                 if (!string.IsNullOrWhiteSpace(text))
                 {
-                    text = text.Trim();
                     if (IsOurRecentCopy(text)) return;
                     if (text.Length > MaximumClipboardCharacters)
                         text = text[..MaximumClipboardCharacters];

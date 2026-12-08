@@ -1,6 +1,6 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using FreeIsland.Services;
@@ -59,74 +59,29 @@ public partial class MainWindow
 
     private void ApplyMediaChanged(MediaInfo info)
     {
-        MediaArtistText.ToolTip = info.StatusMessage;
         bool playbackChanged = _mediaIsPlaying != info.IsPlaying;
         bool dominantColorChanged = _currentDominantColor != info.DominantColor;
-        bool titleChanged = !string.Equals(MediaTitleText.Text, info.Title, StringComparison.Ordinal);
-        bool artistChanged = !string.Equals(MediaArtistText.Text, info.Artist, StringComparison.Ordinal);
         string compactTitle = info.HasSession ? info.Title : string.Empty;
+        bool metadataChanged = MediaPlayerView.WouldMetadataChange(info);
         bool compactTitleChanged = !string.Equals(CompactTitleText.Text, compactTitle, StringComparison.Ordinal);
-        bool albumArtChanged = info.AlbumArtIdentity is { } identity
-            ? !string.Equals(_currentMediaArtIdentity, identity, StringComparison.Ordinal)
-            : !ReferenceEquals(ExpandedAlbumArt.Source, info.AlbumArt);
 
+        _latestMediaInfo = info;
         _mediaIsPlaying = info.IsPlaying;
-        _mediaPosition = info.Position;
-        _mediaDuration = info.Duration;
         _mediaUpdated = info.LastUpdated;
-        _mediaPlaybackRate = double.IsFinite(info.PlaybackRate) && info.PlaybackRate > 0 ? info.PlaybackRate : 1.0;
         _currentDominantColor = info.DominantColor;
-        if (playbackChanged)
-            RebuildWaveGeometry();
+        WaveTimeline.SetPlaybackState(
+            info.IsPlaying,
+            info.Position,
+            info.Duration,
+            info.LastUpdated,
+            info.PlaybackRate,
+            info.CanSeek);
         UpdateWaveTimerState();
 
-        void ApplyMetadata()
-        {
-            if (titleChanged)
-            {
-                MediaTitleText.Text = info.Title;
-                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, UpdateMediaTitleMarquee);
-            }
-            if (artistChanged)
-                MediaArtistText.Text = info.Artist;
-
-            if (playbackChanged)
-            {
-                PlayIcon.Visibility = info.IsPlaying ? Visibility.Collapsed : Visibility.Visible;
-                PauseIcon.Visibility = info.IsPlaying ? Visibility.Visible : Visibility.Collapsed;
-            }
-
-            if (albumArtChanged)
-            {
-                ExpandedAlbumArt.Source = info.AlbumArt;
-                CompactAlbumArt.Source = info.AlbumArt;
-                _currentMediaArtIdentity = info.AlbumArtIdentity;
-            }
-
-            if (albumArtChanged || playbackChanged)
-            {
-                bool hasAlbumArt = info.AlbumArt is not null;
-                CompactAlbumArt.Visibility = hasAlbumArt ? Visibility.Visible : Visibility.Collapsed;
-                CompactStatusDot.Visibility = hasAlbumArt ? Visibility.Collapsed : Visibility.Visible;
-                if (!hasAlbumArt)
-                {
-                    CompactStatusDot.Fill = info.IsPlaying
-                        ? new SolidColorBrush((Color)ColorConverter.ConvertFromString(_settings.AccentHex))
-                        : new SolidColorBrush((Color)ColorConverter.ConvertFromString("#7A7A7A"));
-                }
-            }
-
-            if (compactTitleChanged)
-            {
-                CompactTitleText.Text = compactTitle;
-                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, UpdateCompactTitleMarquee);
-            }
-        }
-
-        if (titleChanged || artistChanged || albumArtChanged)
-            TransitionMediaMetadata(ApplyMetadata);
+        if (metadataChanged || compactTitleChanged)
+            TransitionMediaMetadata(ApplyLatestMediaMetadata);
         else
-            ApplyMetadata();
+            ApplyLatestMediaMetadata();
 
         if (playbackChanged)
         {
@@ -139,7 +94,42 @@ public partial class MainWindow
 
         if (playbackChanged || dominantColorChanged)
             UpdateDynamicTheme();
-        RenderWaveProgress();
+        WaveTimeline.RefreshDisplay();
+    }
+
+    private void ApplyLatestMediaMetadata()
+    {
+        MediaInfo? info = _latestMediaInfo;
+        if (info is null) return;
+
+        bool titleChanged = !string.Equals(MediaTitleText.Text, info.Title, StringComparison.Ordinal);
+        bool albumArtChanged = MediaPlayerView.WouldAlbumArtChange(info);
+        MediaPlayerView.ApplySnapshot(info);
+        if (titleChanged)
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, UpdateMediaTitleMarquee);
+        if (albumArtChanged)
+        {
+            CompactAlbumArt.Source = info.AlbumArt;
+        }
+
+        bool hasAlbumArt = info.AlbumArt is not null;
+        CompactAlbumArt.Visibility = hasAlbumArt ? Visibility.Visible : Visibility.Collapsed;
+        CompactStatusDot.Visibility = hasAlbumArt ? Visibility.Collapsed : Visibility.Visible;
+        if (!hasAlbumArt)
+        {
+            Color statusColor = info.IsPlaying
+                ? (Color)ColorConverter.ConvertFromString(_settings.AccentHex)
+                : (Color)ColorConverter.ConvertFromString("#7A7A7A");
+            if (CompactStatusDot.Fill is not SolidColorBrush currentBrush || currentBrush.Color != statusColor)
+                CompactStatusDot.Fill = new SolidColorBrush(statusColor);
+        }
+
+        string compactTitle = info.HasSession ? info.Title : string.Empty;
+        if (!string.Equals(CompactTitleText.Text, compactTitle, StringComparison.Ordinal))
+        {
+            CompactTitleText.Text = compactTitle;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, UpdateCompactTitleMarquee);
+        }
     }
 
     private void TransitionMediaMetadata(Action applyMetadata)
@@ -148,6 +138,7 @@ public partial class MainWindow
         [
             MediaTitleText,
             MediaArtistText,
+            MediaContextText,
             CompactTitleText,
             ExpandedAlbumArt,
             CompactAlbumArt,
@@ -216,225 +207,31 @@ public partial class MainWindow
         MediaTitleText.BeginAnimation(OpacityProperty, fadeOut);
     }
 
-    private TimeSpan GetInterpolatedPosition()
+    private async Task SeekMediaAsync(TimeSpan target)
     {
-        if (_mediaDuration <= TimeSpan.Zero) return TimeSpan.Zero;
-        if (!_mediaIsPlaying) return _mediaPosition > _mediaDuration ? _mediaDuration : _mediaPosition;
-
-        var elapsed = DateTimeOffset.UtcNow - _mediaUpdated;
-        var pos = _mediaPosition + (elapsed > TimeSpan.Zero ? TimeSpan.FromTicks((long)(elapsed.Ticks * _mediaPlaybackRate)) : TimeSpan.Zero);
-        return pos > _mediaDuration ? _mediaDuration : pos;
-    }
-
-    private void RenderWaveProgress()
-    {
-        double width = WaveProgressHost.ActualWidth;
-        double height = WaveProgressHost.ActualHeight;
-        if (width <= 4 || height <= 4) return;
-        if (WavePlayedPath.Data is null ||
-            WaveTrackPath.Data is null ||
-            Math.Abs(_waveGeometryWidth - width) > 0.5 ||
-            Math.Abs(_waveGeometryHeight - height) > 0.5)
-            RebuildWaveGeometry();
-
-        double midY = height / 2.0;
-        var pos = _isWaveSeeking ? _waveSeekPreviewPosition : GetInterpolatedPosition();
-        var displayedPosition = pos;
-        double ratio = _mediaDuration.TotalSeconds > 0
-            ? Math.Clamp(pos.TotalSeconds / _mediaDuration.TotalSeconds, 0.0, 1.0)
-            : 0.0;
-
-        string elapsedText = FormatDuration(displayedPosition);
-        if (MediaTimeElapsed.Text != elapsedText)
-            MediaTimeElapsed.Text = elapsedText;
-
-        string durationText = FormatDuration(_mediaDuration);
-        if (MediaTimeDuration.Text != durationText)
-            MediaTimeDuration.Text = durationText;
-
-        double playedX = width * ratio;
-        _wavePlayedClip.Rect = new Rect(0, 0, Math.Clamp(playedX, 0, width), height);
-        _waveTrackClip.Rect = new Rect(Math.Clamp(playedX, 0, width), 0, Math.Max(0, width - playedX), height);
-
-        double thumbSize = _isWaveHovered ? 9 : 7;
-        double glowSize = _isWaveHovered ? 20 : 16;
-        WaveThumb.Width = thumbSize;
-        WaveThumb.Height = thumbSize;
-        WaveThumbGlow.Width = glowSize;
-        WaveThumbGlow.Height = glowSize;
-        WaveThumbGlow.Opacity = _isWaveHovered ? 1 : 0.65;
-        Canvas.SetLeft(WaveThumb, -thumbSize / 2);
-        Canvas.SetTop(WaveThumb, midY - thumbSize / 2);
-        Canvas.SetLeft(WaveThumbGlow, -glowSize / 2);
-        Canvas.SetTop(WaveThumbGlow, midY - glowSize / 2);
-
-        _waveThumbTransform.X = playedX;
-    }
-
-    private void RebuildWaveGeometry()
-    {
-        double width = WaveProgressHost.ActualWidth;
-        double height = WaveProgressHost.ActualHeight;
-        if (width <= 4 || height <= 4) return;
-
-        double midY = height / 2.0;
-        var trackGeometry = new StreamGeometry();
-        using (var context = trackGeometry.Open())
-        {
-            context.BeginFigure(new Point(0, midY), false, false);
-            context.LineTo(new Point(width, midY), true, false);
-        }
-        trackGeometry.Freeze();
-
-        double amplitude = _settings.ReduceMotion ? 0 : _mediaIsPlaying ? 2.6 : 1.1;
-        var waveGeometry = new StreamGeometry();
-        using (var context = waveGeometry.Open())
-        {
-            context.BeginFigure(new Point(0, midY), false, false);
-            double endX = width + WavePeriod;
-            for (double x = 2; x < endX; x += 2)
-            {
-                double y = midY + Math.Sin(x * WaveFrequency) * amplitude;
-                context.LineTo(new Point(x, y), true, false);
-            }
-            context.LineTo(
-                new Point(endX, midY + Math.Sin(endX * WaveFrequency) * amplitude),
-                true,
-                false);
-        }
-        waveGeometry.Freeze();
-        WaveTrackPath.Data = trackGeometry;
-        WavePlayedPath.Data = waveGeometry;
-        _waveGeometryWidth = width;
-        _waveGeometryHeight = height;
-    }
-
-    private void StartWavePhaseAnimation()
-    {
-        if (_wavePhaseAnimationRunning || _settings.ReduceMotion) return;
-
-        double from = _wavePhaseTransform.X;
-        var animation = new DoubleAnimation(from, from - WavePeriod, TimeSpan.FromSeconds(2.4))
-        {
-            RepeatBehavior = RepeatBehavior.Forever
-        };
-        _wavePhaseTransform.BeginAnimation(TranslateTransform.XProperty, animation);
-        _wavePhaseAnimationRunning = true;
-    }
-
-    private void StopWavePhaseAnimation()
-    {
-        if (!_wavePhaseAnimationRunning) return;
-
-        double currentOffset = _wavePhaseTransform.X;
-        _wavePhaseTransform.BeginAnimation(TranslateTransform.XProperty, null);
-        _wavePhaseTransform.X = currentOffset;
-        _wavePhaseAnimationRunning = false;
-    }
-
-    private static string FormatDuration(TimeSpan ts)
-    {
-        if (ts < TimeSpan.Zero) ts = TimeSpan.Zero;
-        return ts.TotalHours >= 1
-            ? $"{(int)ts.TotalHours}:{ts.Minutes:D2}:{ts.Seconds:D2}"
-            : $"{(int)ts.TotalMinutes}:{ts.Seconds:D2}";
-    }
-
-    private void WaveProgressHost_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        RebuildWaveGeometry();
-        RenderWaveProgress();
-    }
-
-    private void WaveProgressHost_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (_mediaDuration <= TimeSpan.Zero || WaveProgressHost.ActualWidth <= 0) return;
-        if (!WaveProgressHost.CaptureMouse()) return;
-
-        _isWaveSeeking = true;
-        _isWaveHovered = true;
-        _waveSeekPreviewPosition = GetWavePositionAt(e.GetPosition(WaveProgressHost).X);
-        ShowWaveSeekPreview(e.GetPosition(WaveProgressHost).X, _waveSeekPreviewPosition);
-        RenderWaveProgress();
-        e.Handled = true;
-    }
-
-    private async void WaveProgressHost_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        if (!_isWaveSeeking) return;
-
-        TimeSpan target = _waveSeekPreviewPosition;
-        _mediaPosition = target;
+        TimeSpan previousPosition = WaveTimeline.GetCurrentPosition();
         _mediaUpdated = DateTimeOffset.UtcNow;
-        _isWaveSeeking = false;
-        _isWaveHovered = WaveProgressHost.IsMouseOver;
-        WaveProgressHost.ReleaseMouseCapture();
-        if (_isWaveHovered)
-            ShowWaveSeekPreview(e.GetPosition(WaveProgressHost).X, target);
-        else
-            WaveSeekPreview.Visibility = Visibility.Collapsed;
-        RenderWaveProgress();
-        e.Handled = true;
+        DateTimeOffset seekUpdateTime = _mediaUpdated;
+        WaveTimeline.SetOptimisticPosition(target);
         try
         {
             await _mediaService.SeekAsync(target);
         }
         catch (Exception ex)
         {
+            if (_mediaUpdated == seekUpdateTime)
+            {
+                _mediaUpdated = DateTimeOffset.UtcNow;
+                WaveTimeline.SetOptimisticPosition(previousPosition);
+            }
             AppLog.Write("Could not seek media playback", ex);
+            ShowMediaActionError("seek", ex);
         }
     }
 
-    private void WaveProgressHost_MouseMove(object sender, MouseEventArgs e)
+    private void ShowMediaActionError(string action, Exception exception)
     {
-        _isWaveHovered = true;
-        if (_mediaDuration > TimeSpan.Zero)
-        {
-            TimeSpan pointerPosition = GetWavePositionAt(e.GetPosition(WaveProgressHost).X);
-            if (_isWaveSeeking)
-                _waveSeekPreviewPosition = pointerPosition;
-            ShowWaveSeekPreview(e.GetPosition(WaveProgressHost).X, pointerPosition);
-        }
-        else
-        {
-            WaveSeekPreview.Visibility = Visibility.Collapsed;
-        }
-
-        RenderWaveProgress();
-    }
-
-    private void WaveProgressHost_MouseLeave(object sender, MouseEventArgs e)
-    {
-        if (_isWaveSeeking) return;
-        _isWaveHovered = false;
-        WaveSeekPreview.Visibility = Visibility.Collapsed;
-        RenderWaveProgress();
-    }
-
-    private void WaveProgressHost_LostMouseCapture(object sender, MouseEventArgs e)
-    {
-        if (!_isWaveSeeking) return;
-        _isWaveSeeking = false;
-        _isWaveHovered = WaveProgressHost.IsMouseOver;
-        if (!_isWaveHovered)
-            WaveSeekPreview.Visibility = Visibility.Collapsed;
-        RenderWaveProgress();
-    }
-
-    private void ShowWaveSeekPreview(double x, TimeSpan position)
-    {
-        WaveSeekPreviewText.Text = FormatDuration(position);
-        WaveSeekPreview.Visibility = Visibility.Visible;
-        Canvas.SetLeft(
-            WaveSeekPreview,
-            Math.Clamp(x - WaveSeekPreview.Width / 2, 0, Math.Max(0, WaveProgressHost.ActualWidth - WaveSeekPreview.Width)));
-    }
-
-    private TimeSpan GetWavePositionAt(double x)
-    {
-        if (WaveProgressHost.ActualWidth <= 0) return TimeSpan.Zero;
-        double ratio = Math.Clamp(x / WaveProgressHost.ActualWidth, 0.0, 1.0);
-        return TimeSpan.FromSeconds(_mediaDuration.TotalSeconds * ratio);
+        MediaPlayerView.ShowActionError(action, exception);
     }
 
     private void StartEqualizer()
@@ -540,18 +337,30 @@ public partial class MainWindow
     private async void PlayPauseBtn_Click(object sender, RoutedEventArgs e)
     {
         try { await _mediaService.TogglePlayPauseAsync(); }
-        catch (Exception ex) { AppLog.Write("Could not toggle media playback", ex); }
+        catch (Exception ex)
+        {
+            AppLog.Write("Could not toggle media playback", ex);
+            ShowMediaActionError("change playback", ex);
+        }
     }
 
     private async void PrevMediaBtn_Click(object sender, RoutedEventArgs e)
     {
         try { await _mediaService.PreviousAsync(); }
-        catch (Exception ex) { AppLog.Write("Could not skip to previous media", ex); }
+        catch (Exception ex)
+        {
+            AppLog.Write("Could not skip to previous media", ex);
+            ShowMediaActionError("skip to the previous item", ex);
+        }
     }
 
     private async void NextMediaBtn_Click(object sender, RoutedEventArgs e)
     {
         try { await _mediaService.NextAsync(); }
-        catch (Exception ex) { AppLog.Write("Could not skip to next media", ex); }
+        catch (Exception ex)
+        {
+            AppLog.Write("Could not skip to next media", ex);
+            ShowMediaActionError("skip to the next item", ex);
+        }
     }
 }

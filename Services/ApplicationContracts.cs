@@ -35,10 +35,11 @@ public interface IBrightnessController : IDisposable
     bool IsSupported { get; }
     string UnsupportedReason { get; }
     event Action<int>? BrightnessChanged;
+    event Action<string>? OperationFailed;
     void Initialize(IntPtr hwnd);
     void Refresh(IntPtr hwnd);
     void SetPollingEnabled(bool enabled);
-    int GetBrightness();
+    bool TryGetBrightness(out int brightness);
     void SetBrightness(int percent);
 }
 
@@ -48,7 +49,7 @@ public interface IClipboardMonitor : IDisposable
     bool IsMonitoring { get; }
     void Initialize(Window window);
     bool SetMonitoring(bool enabled);
-    void CopyText(string text);
+    bool CopyText(string text);
 }
 
 public interface IFullscreenMonitor : IDisposable
@@ -79,14 +80,14 @@ public interface ISpeedTestRunner : IDisposable
 
 public interface IClipHistoryStore
 {
-    List<ClipItem> Load();
+    ClipHistoryLoadResult Load();
     Task SaveAsync(IEnumerable<ClipItem> clips);
 }
 
 public interface IShelfStore
 {
-    List<ShelfStoredItem> Load();
-    void Save(IEnumerable<ShelfStoredItem> items);
+    ShelfLoadResult Load();
+    bool Save(IEnumerable<ShelfStoredItem> items);
     string? SaveClipboardImage(BitmapSource image);
     void CleanupManagedFile(string path);
     string FormatBytes(long bytes);
@@ -94,8 +95,8 @@ public interface IShelfStore
 
 public interface IPinnedAppsStore
 {
-    List<PinnedAppItem> Load();
-    void Save(IEnumerable<PinnedAppItem> apps);
+    PinnedAppsLoadResult Load();
+    PinnedAppsSaveResult Save(IEnumerable<PinnedAppItem> apps);
 }
 
 public interface IApplicationServices : IDisposable
